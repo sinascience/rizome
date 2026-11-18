@@ -7,3 +7,14 @@ linters:
     - revive
     - unconvert
     - unparam
+  settings:
+    errcheck:
+      exclude-functions:
+        - (io.Closer).Close
+        - (*database/sql.DB).Close
+        - (*database/sql.Rows).Close
+        - (*database/sql.Conn).Close
+        - (*database/sql.Tx).Rollback
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - fmt.Fprint
