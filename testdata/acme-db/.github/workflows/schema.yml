@@ -1,0 +1,22 @@
+# CI for schema PRs. Hand-written, committed.
+name: schema
+on:
+  pull_request:
+    paths: ["schema/**", "changes/**", "profiles/**"]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+
+      # 1. changesets match schema/, base hashes match main,
+      #    plan validated on the scratch DB, plpgsql_check on every function
+      - run: engine verify --against origin/main
+
+      # 2. every profile still resolves (no node shipped without its dependencies)
+      - run: engine resolve --all-profiles
+
+      # 3. post the summary as a PR comment (.engine/pr-comment.md)
+      - run: engine pr-comment --post

@@ -1,0 +1,5 @@
+.rizome/
+dist/
+*.test
+/rizome
+/rizome.exe
