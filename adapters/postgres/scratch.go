@@ -49,7 +49,7 @@ func OpenScratch(ctx context.Context, adminURL string) (*Scratch, error) {
 	if err := LocalURL(adminURL); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("pgx", adminURL)
+	db, err := sql.Open("pgx/v5", adminURL)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +90,7 @@ func StartScratch(ctx context.Context, image string, major int) (*Scratch, error
 	s := &Scratch{URL: "postgres://postgres:rizome@" + addr + "/postgres?sslmode=disable", Major: major}
 	deadline := time.Now().Add(60 * time.Second)
 	for {
-		db, err := sql.Open("pgx", s.URL)
+		db, err := sql.Open("pgx/v5", s.URL)
 		if err == nil {
 			err = db.PingContext(ctx)
 			db.Close()
@@ -137,7 +137,7 @@ func (s *Scratch) Create(ctx context.Context) (*TempDB, error) {
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
 	name := "rizome_" + hex.EncodeToString(b)
-	admin, err := sql.Open("pgx", s.URL)
+	admin, err := sql.Open("pgx/v5", s.URL)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +147,7 @@ func (s *Scratch) Create(ctx context.Context) (*TempDB, error) {
 	}
 	u, _ := url.Parse(s.URL)
 	u.Path = "/" + name
-	db, err := sql.Open("pgx", u.String())
+	db, err := sql.Open("pgx/v5", u.String())
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +158,7 @@ func (s *Scratch) Create(ctx context.Context) (*TempDB, error) {
 // Drop removes the database.
 func (t *TempDB) Drop() {
 	t.DB.Close()
-	admin, err := sql.Open("pgx", t.s.URL)
+	admin, err := sql.Open("pgx/v5", t.s.URL)
 	if err != nil {
 		return
 	}

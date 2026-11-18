@@ -1,0 +1,187 @@
+package postgres
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/rizome-dev/rizome/internal/core/model"
+)
+
+// Stmt is one rendered CREATE statement and the nodes it creates.
+type Stmt struct {
+	Kind  model.Kind // kind of the main node
+	Main  string     // main node ID
+	Nodes []string
+	SQL   string // without trailing semicolon
+	File  string // suggested state file, e.g. tables/account.sql
+}
+
+// Annotations gives the source annotations of a node (nil if none).
+type Annotations func(id string) *model.Node
+
+// Render turns the catalog into CREATE statements, one per object, in
+// dependency order, keeping only nodes for which keep returns true (nil
+// keeps all). With ann, the source annotations are written back as
+// comments so the output is a valid state file.
+func (c *Catalog) Render(order []string, keep func(string) bool, ann Annotations) []Stmt {
+	if keep == nil {
+		keep = func(string) bool { return true }
+	}
+	var out []Stmt
+	for _, id := range order {
+		if !keep(id) {
+			continue
+		}
+		if st, ok := c.renderNode(id, keep, ann); ok {
+			out = append(out, st)
+		}
+	}
+	return out
+}
+
+func qname(schema, name string) string {
+	if schema == DefaultSchema {
+		return QuoteIdent(name)
+	}
+	return QuoteIdent(schema) + "." + QuoteIdent(name)
+}
+
+func annotationLines(n *model.Node, indent string, element bool) string {
+	if n == nil {
+		return ""
+	}
+	var b strings.Builder
+	if n.Feature != "" {
+		b.WriteString(indent + "-- @rizome:feature " + n.Feature + "\n")
+	}
+	if element {
+		return b.String()
+	}
+	if len(n.Uses) > 0 {
+		b.WriteString(indent + "-- @rizome:uses " + strings.Join(n.Uses, ", ") + "\n")
+	}
+	if n.Online {
+		b.WriteString(indent + "-- @rizome:online\n")
+	}
+	for _, r := range n.Requires {
+		b.WriteString(indent + "-- @rizome:requires " + r.SQL + "\n" + indent + "--   | " + r.Message + "\n")
+	}
+	return b.String()
+}
+
+func (c *Catalog) renderNode(id string, keep func(string) bool, ann Annotations) (Stmt, bool) {
+	get := func(id string) *model.Node {
+		if ann == nil {
+			return nil
+		}
+		return ann(id)
+	}
+	head := annotationLines(get(id), "", false)
+	switch {
+	case c.Extensions[id] != nil:
+		e := c.Extensions[id]
+		sql := "CREATE EXTENSION " + QuoteIdent(e.Name)
+		if e.Schema != DefaultSchema {
+			sql += " SCHEMA " + QuoteIdent(e.Schema)
+		}
+		return Stmt{Kind: model.KindExtension, Main: id, Nodes: []string{id}, SQL: head + sql, File: "extensions/" + e.Name + ".sql"}, true
+	case c.Tables[id] != nil:
+		t := c.Tables[id]
+		nodes := []string{id}
+		var lines []string
+		for _, col := range t.Columns {
+			if !keep(col.ID) {
+				continue
+			}
+			nodes = append(nodes, col.ID)
+			pre := annotationLines(get(col.ID), "  ", true)
+			if pre != "" && len(lines) > 0 {
+				pre = "\n" + pre
+			}
+			lines = append(lines, pre+"  "+c.columnSQL(t, col))
+		}
+		for _, k := range t.Constraints {
+			if !keep(k.ID) {
+				continue
+			}
+			nodes = append(nodes, k.ID)
+			pre := annotationLines(get(k.ID), "  ", true)
+			lines = append(lines, pre+"  CONSTRAINT "+QuoteIdent(k.Name)+" "+k.Def)
+		}
+		sql := "CREATE TABLE " + qname(t.Schema, t.Name) + " (\n" + strings.Join(lines, ",\n") + "\n)"
+		if t.Options != "" {
+			sql += " WITH (" + t.Options + ")"
+		}
+		return Stmt{Kind: model.KindTable, Main: id, Nodes: nodes, SQL: head + sql, File: "tables/" + t.Name + ".sql"}, true
+	case c.Indexes[id] != nil:
+		ix := c.Indexes[id]
+		t := c.Tables[ix.Table]
+		return Stmt{Kind: model.KindIndex, Main: id, Nodes: []string{id}, SQL: head + ix.Def, File: "tables/" + t.Name + ".sql"}, true
+	case c.Views[id] != nil:
+		v := c.Views[id]
+		sql := "CREATE VIEW " + qname(v.Schema, v.Name)
+		if v.Options != "" {
+			sql += " WITH (" + v.Options + ")"
+		}
+		sql += " AS\n" + v.Query
+		return Stmt{Kind: model.KindView, Main: id, Nodes: []string{id}, SQL: head + sql, File: "views/" + v.Name + ".sql"}, true
+	case c.Functions[id] != nil:
+		f := c.Functions[id]
+		def := strings.TrimSpace(f.Def)
+		def = strings.Replace(def, "CREATE OR REPLACE FUNCTION public.", "CREATE FUNCTION ", 1)
+		def = strings.Replace(def, "CREATE OR REPLACE FUNCTION ", "CREATE FUNCTION ", 1)
+		name, _, _ := strings.Cut(id, "(")
+		name = name[strings.LastIndex(name, ".")+1:]
+		return Stmt{Kind: model.KindFunction, Main: id, Nodes: []string{id}, SQL: head + def, File: "functions/" + name + ".sql"}, true
+	case c.Triggers[id] != nil:
+		tg := c.Triggers[id]
+		t := c.Tables[tg.Table]
+		name := id[strings.LastIndex(id, ".")+1:]
+		return Stmt{Kind: model.KindTrigger, Main: id, Nodes: []string{id}, SQL: head + tg.Def, File: "triggers/" + t.Name + "_" + name + ".sql"}, true
+	}
+	return Stmt{}, false
+}
+
+func (c *Catalog) columnSQL(t *Table, col *Column) string {
+	s := QuoteIdent(col.Name) + " " + col.Type
+	if col.Collation != "" {
+		s += " COLLATE " + QuoteIdent(col.Collation)
+	}
+	switch {
+	case col.Identity == "a":
+		s += " GENERATED ALWAYS AS IDENTITY"
+	case col.Identity == "d":
+		s += " GENERATED BY DEFAULT AS IDENTITY"
+	case col.Generated == "s":
+		s += " GENERATED ALWAYS AS (" + col.Default + ") STORED"
+	case col.Default != "":
+		s += " DEFAULT " + col.Default
+	}
+	if col.NotNull && !slices.ContainsFunc(col.Inline, func(k *Constraint) bool { return k.Type == "p" }) {
+		s += " NOT NULL"
+	}
+	for _, k := range col.Inline {
+		def := k.Def
+		if k.Type == "p" || k.Type == "u" {
+			def = strings.Replace(def, " ("+QuoteIdent(col.Name)+")", "", 1)
+		}
+		if k.Name != defaultConstraintName(k.Type, t.Name, col.Name) {
+			def = "CONSTRAINT " + QuoteIdent(k.Name) + " " + def
+		}
+		s += " " + def
+	}
+	return s
+}
+
+// Script joins statements into one SQL script.
+func Script(stmts []Stmt) string {
+	var b strings.Builder
+	for i, s := range stmts {
+		if i > 0 {
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(&b, "%s;\n", s.SQL)
+	}
+	return b.String()
+}

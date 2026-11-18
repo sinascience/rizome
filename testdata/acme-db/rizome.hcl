@@ -1,27 +1,28 @@
 # Project config. Hand-written, committed. Rarely changes.
 
 project "acme-db" {
-  postgres     = "16"
+  postgres     = "18"
   schema_dir   = "schema"
   changes_dir  = "changes"
   profiles_dir = "profiles"
   versions_dir = "versions"
+  base         = "main"
 }
 
 # Diff / introspection backend (chosen by the spike)
 planner {
-  backend = "pgschema"            # pgschema | pg-schema-diff
+  backend = "pg-schema-diff"
 }
 
-# Only used for rewrite-class changes (expand/contract)
+# Only used for rewrite-class changes (expand/contract, not in this release)
 executor "rewrite" {
   backend = "pgroll"
 }
 
-# Throwaway Postgres used by `engine check` and `engine verify`.
+# Throwaway Postgres used by `rizome check` and `rizome verify`.
 # Ships with plpgsql_check. Never needed on dev/stg/prod/on-prem.
 scratch {
-  image = "ghcr.io/acme/engine-scratch:16"
+  image = "rizome-scratch:18"
 }
 
 # Objects that exist on purpose outside the schema, so they are not drift
@@ -32,7 +33,20 @@ drift {
   ]
 }
 
-target "local" { url = env("LOCAL_DATABASE_URL") }
-target "dev"   { url = env("DEV_DATABASE_URL"),  allow_force = true }
-target "stg"   { url = env("STG_DATABASE_URL") }
-target "prod"  { url = env("PROD_DATABASE_URL"), require_approval = true }
+target "local" {
+  url = env("LOCAL_DATABASE_URL")
+}
+
+target "dev" {
+  url         = env("DEV_DATABASE_URL")
+  allow_force = true
+}
+
+target "stg" {
+  url = env("STG_DATABASE_URL")
+}
+
+target "prod" {
+  url              = env("PROD_DATABASE_URL")
+  require_approval = true
+}

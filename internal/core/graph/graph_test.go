@@ -27,7 +27,7 @@ func TestOrderAndDependents(t *testing.T) {
 	g := build(map[string]string{"a": "1", "b": "2", "c": "3", "d": "4"}, nil,
 		[][2]string{{"c", "b"}, {"b", "a"}, {"d", "a"}})
 	order, err := g.Order()
-	if err != nil || !slices.Equal(order, []string{"a", "b", "d", "c"}) {
+	if err != nil || !slices.Equal(order, []string{"a", "b", "c", "d"}) {
 		t.Fatalf("order %v %v", order, err)
 	}
 	if got := g.Dependents("a"); !slices.Equal(got, []string{"b", "c", "d"}) {

@@ -113,6 +113,24 @@ func ReadCatalog(ctx context.Context, db *sql.DB, declared Declared) (*Catalog, 
 	if _, err := conn.ExecContext(ctx, "SET search_path = public"); err != nil {
 		return nil, err
 	}
+	return readCatalog(ctx, conn, declared)
+}
+
+// ReadCatalogTx reads the catalog inside a transaction (sees its changes).
+func ReadCatalogTx(ctx context.Context, tx *sql.Tx, declared Declared) (*Catalog, error) {
+	if _, err := tx.ExecContext(ctx, "SET LOCAL search_path = public"); err != nil {
+		return nil, err
+	}
+	return readCatalog(ctx, tx, declared)
+}
+
+type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func readCatalog(ctx context.Context, conn queryer, declared Declared) (*Catalog, error) {
+	var err error
 	c := &Catalog{Graph: graph.New(), Tables: map[string]*Table{}, Indexes: map[string]*Index{}, Views: map[string]*View{},
 		Functions: map[string]*Function{}, Triggers: map[string]*Trigger{}, Extensions: map[string]*Extension{},
 		oids: map[objKey]string{}}

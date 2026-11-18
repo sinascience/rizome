@@ -31,14 +31,14 @@ var Kinds = []Kind{KindExtension, KindTable, KindColumn, KindConstraint, KindFK,
 
 // Requirement is a server requirement checked at plan time (@rizome:requires).
 type Requirement struct {
-	SQL     string
-	Message string
+	SQL     string `json:"sql"`
+	Message string `json:"message"`
 }
 
 // Pos is a location in a state file.
 type Pos struct {
-	File string // slash-separated, relative to the project root
-	Line int    // 1-based
+	File string `json:"file,omitempty"` // slash-separated, relative to the project root
+	Line int    `json:"line,omitempty"` // 1-based
 }
 
 func (p Pos) String() string { return fmt.Sprintf("%s:%d", p.File, p.Line) }
@@ -143,11 +143,11 @@ const (
 
 // Error is a user-facing error: code, node, location, message and fix.
 type Error struct {
-	Code string
-	Node string // may be empty
-	Pos  Pos
-	Msg  string
-	Fix  string // what to do next, ideally a command or file edit
+	Code string `json:"code"`
+	Node string `json:"node,omitempty"`
+	Pos  Pos    `json:"pos"`
+	Msg  string `json:"message"`
+	Fix  string `json:"fix,omitempty"` // what to do next, ideally a command or file edit
 }
 
 func (e *Error) Error() string {
