@@ -9,7 +9,7 @@ Every file below is marked by **who writes it** and **whether it is committed**.
 | `changes/` | **Changesets**: each migration, readable (nodes, base → new hash, SQL plan, diagram) | `engine change` + developer's intent line | Yes |
 | `profiles/` | **Profiles**: named selections of nodes (by feature label or node ID) | GUI or by hand | Yes |
 | `versions/` | **Versions**: tags pinning a profile to exact migration hashes. Never edited | `engine version create` | Yes |
-| `engine.hcl` | Project config: planner, scratch DB, targets, drift ignores | Hand | Yes |
+| `rizome.hcl` | Project config: planner, scratch DB, targets, drift ignores | Hand | Yes |
 | `.engine/` | Renders, plans, PR comments, caches | Engine | **No** (gitignored) |
 | `dist/` | Bundles for on-prem | `engine bundle` | **No** (gitignored) |
 
