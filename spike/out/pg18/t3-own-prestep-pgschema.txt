@@ -1,0 +1,19 @@
+err=<nil>
+Plan: 1 to modify.
+
+Summary by type:
+  views: 1 to modify
+
+Views:
+  ~ account_view
+
+DDL to be executed:
+--------------------------------------------------
+
+DROP VIEW IF EXISTS account_view RESTRICT;
+
+CREATE OR REPLACE VIEW account_view AS
+ SELECT id,
+    org,
+    contact_email
+   FROM account;

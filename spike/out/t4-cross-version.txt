@@ -1,0 +1,6 @@
+DIFF view:public.account_view
+  14: {"schema":"public","name":"account_view","definition":" SELECT account.id,\n    account.username,\n    account.org,\n    account.email,\n    account.phone\n   FROM account","columns":["id","username","org","email","phone"]}
+  18: {"schema":"public","name":"account_view","definition":" SELECT id,\n    username,\n    org,\n    email,\n    phone\n   FROM account","columns":["id","username","org","email","phone"]}
+DIFF view:public.invoice_summary
+  14: {"schema":"public","name":"invoice_summary","definition":" SELECT invoice.org,\n    date_trunc('month'::text, invoice.issued_at) AS month,\n    sum(invoice.total_cents) AS total_cents,\n    count(*) AS invoices\n   FROM invoice\n  GROUP BY invoice.org, (date_trunc('month'::text, invoice.issued_at))","columns":["org","month","total_cents","invoices"]}
+  18: {"schema":"public","name":"invoice_summary","definition":" SELECT org,\n    date_trunc('month'::text, issued_at) AS month,\n    sum(total_cents) AS total_cents,\n    count(*) AS invoices\n   FROM invoice\n  GROUP BY org, (date_trunc('month'::text, issued_at))","columns":["org","month","total_cents","invoices"]}

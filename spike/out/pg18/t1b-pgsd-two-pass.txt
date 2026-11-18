@@ -1,0 +1,21 @@
+-- pass 1
+DROP VIEW "public"."account_view";
+DROP INDEX CONCURRENTLY "public"."account_org_email";
+  -- hazard INDEX_DROPPED: Dropping this index means queries that use this index might perform worse because they will no longer will be able to leverage it.
+DROP EXTENSION "citext";
+  -- hazard HAS_UNTRACKABLE_DEPENDENCIES: This extension may be in use by tables, indexes, functions, triggers, etc. This statement will be ran last, so this may be OK.
+
+-- pass 2
+CREATE EXTENSION "citext" WITH SCHEMA "public" VERSION "1.8";
+ALTER TABLE "public"."account" ALTER COLUMN "email" SET DATA TYPE citext COLLATE "pg_catalog"."default" using "email"::citext;
+  -- hazard ACQUIRES_ACCESS_EXCLUSIVE_LOCK: This will completely lock the table while the data is being re-written. The duration of this conversion depends on if the type conversion is trivial or not. A non-trivial conversion will require a table rewrite. A trivial conversion is one where the binary values are coercible and the column contents are not changing.
+ANALYZE "public"."account" ("email");
+  -- hazard IMPACTS_DATABASE_PERFORMANCE: Running analyze will read rows from the table, putting increased load on the database and consuming database resources. It won't prevent reads/writes to the table, but it could affect performance when executing queries.
+CREATE INDEX CONCURRENTLY account_org_email ON public.account USING btree (org, email);
+  -- hazard INDEX_BUILD: This might affect database performance. Concurrent index builds require a non-trivial amount of CPU, potentially affecting database performance. They also can take a while but do not lock out writes.
+CREATE VIEW "public"."account_view" AS
+ SELECT id,
+    org,
+    email
+   FROM account;;
+

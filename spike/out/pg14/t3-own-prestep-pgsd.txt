@@ -1,0 +1,7 @@
+err=<nil>
+DROP VIEW "public"."account_view";
+CREATE VIEW "public"."account_view" AS
+ SELECT account.id,
+    account.org,
+    account.contact_email
+   FROM account;;

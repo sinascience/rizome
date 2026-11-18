@@ -1,0 +1,2 @@
+{"schema":"public","name":"account_view","definition":" SELECT id,\n    org,\n    email\n   FROM account","columns":["id","org","email"]}
+(no dependency field on ir.View; table deps are text-matched inside internal/diff)

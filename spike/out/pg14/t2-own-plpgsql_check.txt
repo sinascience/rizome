@@ -1,0 +1,13 @@
+== plpgsql_show_dependency_tb('account_emails()')
+type	oid	schema	name	params
+RELATION	17078	public	account	<nil>
+== plpgsql_show_dependency_tb('log_email_change()', 'account') -- dynamic EXECUTE
+type	oid	schema	name	params
+RELATION	17091	public	audit_log	<nil>
+== pg_depend rows for account_emails (Postgres tracks nothing for plpgsql bodies)
+pg_describe_object
+language plpgsql
+schema public
+== after RENAME email->mail: plpgsql_check_function_tb('account_emails()')
+functionid	lineno	sqlstate	message
+account_emails	3	42703	column "email" does not exist

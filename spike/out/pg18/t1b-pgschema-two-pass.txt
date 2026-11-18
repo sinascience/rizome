@@ -1,0 +1,32 @@
+-- pass 1
+DROP VIEW IF EXISTS account_view CASCADE;
+
+DROP INDEX IF EXISTS account_org_email;
+
+-- pass 2
+CREATE OR REPLACE VIEW account_view AS
+ SELECT id,
+    org,
+    email
+   FROM account;
+
+ALTER TABLE account ALTER COLUMN email TYPE citext USING email::citext;
+
+CREATE INDEX CONCURRENTLY IF NOT EXISTS account_org_email ON account (org, email);
+
+-- pgschema:wait
+SELECT 
+    COALESCE(i.indisvalid, false) as done,
+    CASE 
+        WHEN p.blocks_total > 0 THEN p.blocks_done * 100 / p.blocks_total
+        ELSE 0
+    END as progress
+FROM pg_class c
+JOIN pg_namespace n ON c.relnamespace = n.oid
+LEFT JOIN pg_index i ON c.oid = i.indexrelid
+LEFT JOIN pg_stat_progress_create_index p ON c.oid = p.index_relid
+WHERE c.relname = 'account_org_email'
+  AND n.nspname = 'public';
+
+
+-- applying pass 2 FAILED: ERROR: cannot alter type of a column used by a view or rule (SQLSTATE 0A000)

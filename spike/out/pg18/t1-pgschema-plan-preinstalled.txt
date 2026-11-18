@@ -1,0 +1,15 @@
+err=<nil>
+applying the plan: ERROR: cannot alter type of a column used by a view or rule (SQLSTATE 0A000)
+Plan: 1 to modify.
+
+Summary by type:
+  tables: 1 to modify
+
+Tables:
+  ~ account
+    ~ email (column)
+
+DDL to be executed:
+--------------------------------------------------
+
+ALTER TABLE account ALTER COLUMN email TYPE citext USING email::citext;

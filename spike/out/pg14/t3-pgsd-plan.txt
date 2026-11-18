@@ -1,0 +1,15 @@
+err=<nil>
+ALTER INDEX "public"."account_org_email" RENAME TO "pgschemadiff_tmpidx_account_org_email_qhc294zITgq8PnQrig3Org";
+DROP VIEW "public"."account_view";
+DROP INDEX CONCURRENTLY "public"."pgschemadiff_tmpidx_account_org_email_qhc294zITgq8PnQrig3Org";
+  -- hazard INDEX_DROPPED: Dropping this index means queries that use this index might perform worse because they will no longer will be able to leverage it.
+ALTER TABLE "public"."account" ADD COLUMN "contact_email" text COLLATE "pg_catalog"."default";
+ALTER TABLE "public"."account" DROP COLUMN "email";
+  -- hazard DELETES_DATA: Deletes all values in the column
+CREATE INDEX CONCURRENTLY account_org_email ON public.account USING btree (org, contact_email);
+  -- hazard INDEX_BUILD: This might affect database performance. Concurrent index builds require a non-trivial amount of CPU, potentially affecting database performance. They also can take a while but do not lock out writes.
+CREATE VIEW "public"."account_view" AS
+ SELECT account.id,
+    account.org,
+    account.contact_email
+   FROM account;;

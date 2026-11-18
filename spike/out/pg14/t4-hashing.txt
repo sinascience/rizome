@@ -1,0 +1,44 @@
+ok   column:public.account.created_at                        1060d51f0943
+ok   column:public.account.email                             b942d8bc8535
+ok   column:public.account.id                                cffefef4dfea
+ok   column:public.account.org                               ba485aef42b2
+ok   column:public.account.phone                             0fcbc0f39dbc
+ok   column:public.account.username                          2bb1a7500154
+ok   column:public.audit_log.account_id                      a06235f4793d
+ok   column:public.audit_log.changed_at                      7b1118c68f0f
+ok   column:public.audit_log.id                              cffefef4dfea
+ok   column:public.audit_log.new_email                       1017910b4fb7
+ok   column:public.audit_log.old_email                       70a8f191cff5
+ok   column:public.document_embedding.account_id             a06235f4793d
+ok   column:public.document_embedding.content                c67ccfb1cc28
+ok   column:public.document_embedding.embedding              4233a0a8eb73
+ok   column:public.document_embedding.id                     cffefef4dfea
+ok   column:public.invoice.account_id                        a06235f4793d
+ok   column:public.invoice.id                                cffefef4dfea
+ok   column:public.invoice.issued_at                         4a19f60c2385
+ok   column:public.invoice.org                               ba485aef42b2
+ok   column:public.invoice.total_cents                       19fa6e181c45
+ok   constraint:public.account.account_pkey                  dd0411d55506
+ok   constraint:public.account.account_username_key          664dbfab5ae3
+ok   constraint:public.audit_log.audit_log_pkey              300a2a59599b
+ok   constraint:public.document_embedding.document_embedding_pkey 8e4a99ebaf94
+ok   constraint:public.invoice.invoice_pkey                  64764ccd4091
+ok   fk:public.document_embedding.document_embedding_account_fk b16f09b890e0
+ok   fk:public.invoice.invoice_account_fk                    cbe4fb23e899
+ok   function:public.log_email_change()                      61f3dcb76d8e
+DIFF function:public.normalize_email(citext)
+  src : {"schema":"public","name":"normalize_email","definition":"BEGIN ATOMIC\n SELECT (lower(TRIM(BOTH FROM (e)::text)))::citext AS lower;\nEND","return_type":"citext","language":"sql","parameters":[{"name":"e","data_type":"citext","mode":"IN","position":1}],"volatility":"IMMUTABLE","parallel":"UNSAFE"}
+  live: {"schema":"public","name":"normalize_email","definition":"BEGIN ATOMIC\n SELECT (lower(btrim((e)::text)))::citext AS lower;\nEND","return_type":"citext","language":"sql","parameters":[{"name":"e","data_type":"citext","mode":"IN","position":1}],"volatility":"IMMUTABLE","parallel":"UNSAFE"}
+ok   index:public.account_org_email                          7db25e175837
+ok   index:public.document_embedding_hnsw                    b15d75d66716
+ok   index:public.invoice_by_account                         5bdee4c1e19b
+ok   table:public.account                                    57c59aed31cf
+ok   table:public.audit_log                                  554725c0e770
+ok   table:public.document_embedding                         700db5ccac41
+ok   table:public.invoice                                    b87601e40b65
+ok   trigger:public.account.audit_email_change               08bd07935713
+ok   view:public.account_view                                909bb8aaa515
+ok   view:public.invoice_summary                             99ce4bd30bdf
+
+38 nodes identical, 1 differ
+pg-schema-diff whole-schema hash: src=a9bb61d20758e3ee live=e201b0d3a0c6ee83

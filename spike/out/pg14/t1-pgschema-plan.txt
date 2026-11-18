@@ -1,0 +1,14 @@
+err=<nil>
+Plan: 1 to modify.
+
+Summary by type:
+  tables: 1 to modify
+
+Tables:
+  ~ account
+    ~ email (column)
+
+DDL to be executed:
+--------------------------------------------------
+
+ALTER TABLE account ALTER COLUMN email TYPE citext USING email::citext;

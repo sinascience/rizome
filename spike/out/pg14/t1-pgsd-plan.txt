@@ -1,0 +1,31 @@
+err=validating migration plan: running migration plan: executing migration statement: ALTER TABLE "public"."account" ALTER COLUMN "email" SET DATA TYPE citext COLLATE "pg_catalog"."default" using "email"::citext: ERROR: cannot alter type of a column used by a view or rule (SQLSTATE 0A000) 
+diff.Plan{
+    Statements: {
+        {
+            DDL:            "CREATE EXTENSION \"citext\" WITH SCHEMA \"public\" VERSION \"1.6\"",
+            Timeout:        3000000000,
+            LockTimeout:    3000000000,
+            Hazards:        nil,
+            SkipValidation: false,
+        },
+        {
+            DDL:         "ALTER TABLE \"public\".\"account\" ALTER COLUMN \"email\" SET DATA TYPE citext COLLATE \"pg_catalog\".\"default\" using \"email\"::citext",
+            Timeout:     3000000000,
+            LockTimeout: 3000000000,
+            Hazards:     {
+                {Type:"ACQUIRES_ACCESS_EXCLUSIVE_LOCK", Message:"This will completely lock the table while the data is being re-written. The duration of this conversion depends on if the type conversion is trivial or not. A non-trivial conversion will require a table rewrite. A trivial conversion is one where the binary values are coercible and the column contents are not changing."},
+            },
+            SkipValidation: false,
+        },
+        {
+            DDL:         "ANALYZE \"public\".\"account\" (\"email\")",
+            Timeout:     1200000000000,
+            LockTimeout: 3000000000,
+            Hazards:     {
+                {Type:"IMPACTS_DATABASE_PERFORMANCE", Message:"Running analyze will read rows from the table, putting increased load on the database and consuming database resources. It won't prevent reads/writes to the table, but it could affect performance when executing queries."},
+            },
+            SkipValidation: false,
+        },
+    },
+    CurrentSchemaHash: "f375595370946b91",
+}

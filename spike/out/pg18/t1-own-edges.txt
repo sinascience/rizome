@@ -1,0 +1,11 @@
+dependent	uses	deptype
+function email_of(bigint)	column email of table account	n
+index account_org_email	column email of table account	a
+rule _RETURN on view account_view	column email of table account	n
+trigger t_email on table account	column email of table account	n
+constraint account_id_not_null on table account	column id of table account	a
+constraint account_pkey on table account	column id of table account	a
+function email_of(bigint)	column id of table account	n
+rule _RETURN on view account_view	column id of table account	n
+index account_org_email	column org of table account	a
+rule _RETURN on view account_view	column org of table account	n
