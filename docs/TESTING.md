@@ -84,6 +84,21 @@ Generates a 500-table project (indexes, foreign keys, views), then times
 `check` cold, after a one-column edit with the base tree cached, and with
 the plan. The PRD target is under 10 s with the scratch DB warm.
 
+Measured on Docker Desktop (Windows), 500 tables, scratch warm:
+
+| Run | Time |
+|---|---|
+| `check --no-plan`, first on a branch, nothing cached | 18 s |
+| `check --no-plan`, base tree cached | 7.5–10.7 s |
+| `check --no-plan` or `check`, nothing changed | ~1 s |
+| `check` with the plan, first time | ~53 s (about 27 s in pg-schema-diff) |
+
+Decision (2026-12-04): the 10 s target applies to `check --no-plan`, which
+the pre-push hook runs. The plan is computed in CI (`verify`, `pr-comment`)
+and cached in `.rizome/objects`, so later commands on the same schemas reuse
+it. Revisit if plans on large schemas become a local bottleneck (options:
+plan changed nodes plus their closure, or keep built trees as template DBs).
+
 ## Release
 
 ```
