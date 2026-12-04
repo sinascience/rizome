@@ -1,0 +1,26 @@
+# CI for the rizome repository itself (not a project template).
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build scratch images
+        run: |
+          for pg in 14 18; do
+            docker build -t rizome-scratch:$pg --build-arg PG=$pg - < adapters/postgres/scratch.Dockerfile
+          done
+      - run: go build ./...
+      - run: go vet ./...
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+      - run: go test ./...

@@ -73,3 +73,25 @@ export LOCAL_DATABASE_URL=postgres://postgres:pw@127.0.0.1:5433/postgres?sslmode
 
 The scratch container `rizome-scratch-<major>` stays running between
 commands, so they stay fast. Remove it with `rizome scratch stop --pg 18`.
+
+## Benchmark
+
+```
+bash scripts/bench.sh 500
+```
+
+Generates a 500-table project (indexes, foreign keys, views), then times
+`check` cold, after a one-column edit with the base tree cached, and with
+the plan. The PRD target is under 10 s with the scratch DB warm.
+
+## Release
+
+```
+bash scripts/release.sh v0.1.0      # static binaries + SHA256SUMS in dist/release/
+docker build --build-arg VERSION=v0.1.0 -t rizome .
+```
+
+`.github/workflows/release.yml` does both on a `v*` tag and pushes the
+`rizome` and `rizome-scratch:14..18` images to GHCR;
+`.github/workflows/ci.yml` runs build, vet, lint and all tests on every PR.
+Neither has run yet: the repository has no remote.

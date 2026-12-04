@@ -1,0 +1,39 @@
+# Release on a version tag: static binaries on the GitHub release, plus the
+# rizome and rizome-scratch images on GHCR.
+name: release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -short ./...
+      - run: bash scripts/release.sh ${{ github.ref_name }}
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create ${{ github.ref_name }} dist/release/${{ github.ref_name }}/* --generate-notes
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Images
+        run: |
+          img=ghcr.io/${{ github.repository_owner }}
+          docker build --build-arg VERSION=${{ github.ref_name }} -t $img/rizome:${{ github.ref_name }} -t $img/rizome:latest .
+          docker push --all-tags $img/rizome
+          for pg in 14 15 16 17 18; do
+            docker build -t $img/rizome-scratch:$pg --build-arg PG=$pg - < adapters/postgres/scratch.Dockerfile
+            docker push $img/rizome-scratch:$pg
+          done
