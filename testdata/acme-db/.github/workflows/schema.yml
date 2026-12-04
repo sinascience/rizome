@@ -11,7 +11,7 @@ jobs:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - name: Install rizome
-        run: go install github.com/rizome-dev/rizome/cmd/rizome@latest
+        run: go install github.com/sinascience/rizome/cmd/rizome@latest
       # changesets match schema/, bases match the base branch, plan validated
       # on the scratch DB (docker), plpgsql_check on every function
       - run: rizome verify --against origin/${{ github.base_ref }}

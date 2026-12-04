@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/rizome-dev/rizome/internal/core/graph"
-	"github.com/rizome-dev/rizome/internal/core/state"
+	"github.com/sinascience/rizome/internal/core/graph"
+	"github.com/sinascience/rizome/internal/core/state"
 )
 
 // stateDDL creates the engine state on a target: applied hash per node,

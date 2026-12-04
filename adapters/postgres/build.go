@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/rizome-dev/rizome/internal/core/model"
+	"github.com/sinascience/rizome/internal/core/model"
 )
 
 // Schemas that belong to rizome and are never part of a user schema.

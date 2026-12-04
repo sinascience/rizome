@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/rizome-dev/rizome/internal/core/graph"
-	"github.com/rizome-dev/rizome/internal/core/model"
+	"github.com/sinascience/rizome/internal/core/graph"
+	"github.com/sinascience/rizome/internal/core/model"
 	"github.com/testcontainers/testcontainers-go"
 	tcpg "github.com/testcontainers/testcontainers-go/modules/postgres"
 )

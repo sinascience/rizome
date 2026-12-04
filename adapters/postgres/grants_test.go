@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rizome-dev/rizome/internal/core/model"
+	"github.com/sinascience/rizome/internal/core/model"
 )
 
 const billingSchema = "CREATE SCHEMA billing;"

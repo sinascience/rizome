@@ -18,12 +18,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/rizome-dev/rizome/adapters/postgres"
-	"github.com/rizome-dev/rizome/internal/core/changeset"
-	"github.com/rizome-dev/rizome/internal/core/graph"
-	"github.com/rizome-dev/rizome/internal/core/model"
-	"github.com/rizome-dev/rizome/internal/core/profile"
-	"github.com/rizome-dev/rizome/internal/core/version"
+	"github.com/sinascience/rizome/adapters/postgres"
+	"github.com/sinascience/rizome/internal/core/changeset"
+	"github.com/sinascience/rizome/internal/core/graph"
+	"github.com/sinascience/rizome/internal/core/model"
+	"github.com/sinascience/rizome/internal/core/profile"
+	"github.com/sinascience/rizome/internal/core/version"
 )
 
 // Codes for releases.

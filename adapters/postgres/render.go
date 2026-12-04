@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/rizome-dev/rizome/internal/core/model"
+	"github.com/sinascience/rizome/internal/core/model"
 )
 
 // Stmt is one rendered CREATE statement and the nodes it creates.

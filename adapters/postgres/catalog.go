@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/rizome-dev/rizome/internal/core/graph"
-	"github.com/rizome-dev/rizome/internal/core/model"
+	"github.com/sinascience/rizome/internal/core/graph"
+	"github.com/sinascience/rizome/internal/core/model"
 )
 
 // Catalog is what Rizome reads from one database: typed objects (for

@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/rizome-dev/rizome/internal/core/changeset"
-	"github.com/rizome-dev/rizome/internal/core/graph"
-	"github.com/rizome-dev/rizome/internal/core/model"
+	"github.com/sinascience/rizome/internal/core/changeset"
+	"github.com/sinascience/rizome/internal/core/graph"
+	"github.com/sinascience/rizome/internal/core/model"
 )
 
 // mermaid node IDs must be simple; label shows the node.

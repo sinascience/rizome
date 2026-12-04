@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/rizome-dev/rizome/internal/core/model"
+	"github.com/sinascience/rizome/internal/core/model"
 )
 
 // DefaultSchema is the schema of unqualified names.

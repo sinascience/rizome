@@ -1,4 +1,4 @@
-module github.com/rizome-dev/rizome
+module github.com/sinascience/rizome
 
 go 1.26.5
 

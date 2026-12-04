@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rizome-dev/rizome/internal/core/model"
+	"github.com/sinascience/rizome/internal/core/model"
 )
 
 func schemaOf(t *testing.T, files map[string]string) *model.Schema {

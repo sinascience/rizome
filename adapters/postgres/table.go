@@ -3,7 +3,7 @@ package postgres
 import (
 	"strings"
 
-	"github.com/rizome-dev/rizome/internal/core/model"
+	"github.com/sinascience/rizome/internal/core/model"
 )
 
 // table parses CREATE TABLE [IF NOT EXISTS] name ( elements ) and adds the

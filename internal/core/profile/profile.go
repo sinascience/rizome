@@ -10,9 +10,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/rizome-dev/rizome/internal/core/graph"
-	"github.com/rizome-dev/rizome/internal/core/hclfile"
-	"github.com/rizome-dev/rizome/internal/core/model"
+	"github.com/sinascience/rizome/internal/core/graph"
+	"github.com/sinascience/rizome/internal/core/hclfile"
+	"github.com/sinascience/rizome/internal/core/model"
 )
 
 // Base is the built-in profile that selects every node (VR-3).

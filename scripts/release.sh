@@ -12,7 +12,7 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 wi
   ext=""; [ "$os" = windows ] && ext=".exe"
   name="rizome_${VERSION}_${os}_${arch}${ext}"
   CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
-    -ldflags "-s -w -X github.com/rizome-dev/rizome/internal/cli.Version=$VERSION" \
+    -ldflags "-s -w -X github.com/sinascience/rizome/internal/cli.Version=$VERSION" \
     -o "$OUT/$name" ./cmd/rizome
   echo "built $name"
 done

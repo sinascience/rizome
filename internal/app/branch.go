@@ -9,12 +9,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/rizome-dev/rizome/adapters/postgres"
-	"github.com/rizome-dev/rizome/internal/core/changeset"
-	"github.com/rizome-dev/rizome/internal/core/graph"
-	"github.com/rizome-dev/rizome/internal/core/model"
-	"github.com/rizome-dev/rizome/internal/core/profile"
-	"github.com/rizome-dev/rizome/internal/core/state"
+	"github.com/sinascience/rizome/adapters/postgres"
+	"github.com/sinascience/rizome/internal/core/changeset"
+	"github.com/sinascience/rizome/internal/core/graph"
+	"github.com/sinascience/rizome/internal/core/model"
+	"github.com/sinascience/rizome/internal/core/profile"
+	"github.com/sinascience/rizome/internal/core/state"
 )
 
 // Branch is the working tree compared with its merge base and the tip of

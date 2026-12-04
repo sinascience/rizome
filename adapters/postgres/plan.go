@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/rizome-dev/rizome/internal/core/model"
+	"github.com/sinascience/rizome/internal/core/model"
 	"github.com/stripe/pg-schema-diff/pkg/diff"
 )
 

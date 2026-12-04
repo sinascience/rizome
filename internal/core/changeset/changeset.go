@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/rizome-dev/rizome/internal/core/hclfile"
+	"github.com/sinascience/rizome/internal/core/hclfile"
 )
 
 // Changeset is one reviewed change (CS-1..CS-3). Only Intent is hand-written.
