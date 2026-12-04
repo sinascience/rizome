@@ -14,6 +14,7 @@ import (
 	"github.com/rizome-dev/rizome/internal/core/graph"
 	"github.com/rizome-dev/rizome/internal/core/model"
 	"github.com/rizome-dev/rizome/internal/core/profile"
+	"github.com/rizome-dev/rizome/internal/core/state"
 )
 
 // Branch is the working tree compared with its merge base and the tip of
@@ -253,8 +254,41 @@ func orDash(s string) string {
 }
 
 // PlanTrees plans from one schema to another on the reference major.
+// Plans are cached in .rizome/objects by the exact statements on both sides,
+// so check, change, verify and pr-comment do not recompute the same plan.
 func (p *Project) PlanTrees(ctx context.Context, from, to *model.Schema) (*postgres.Plan, model.Errors) {
 	major := p.Cfg.Major()
+	key := planKey(major, from, to)
+	var cached postgres.Plan
+	if p.Store.Get(key, &cached) {
+		return &cached, nil
+	}
+	plan, errs := p.planTrees(ctx, major, from, to)
+	if len(errs) == 0 {
+		p.Store.Put(key, plan)
+	}
+	return plan, errs
+}
+
+// planKey covers everything a plan depends on: both sides' statements
+// (annotations included, for @rizome:online) and the Postgres major.
+func planKey(major int, from, to *model.Schema) string {
+	parts := map[string][]byte{}
+	add := func(side string, s *model.Schema) {
+		for _, st := range append(slices.Clone(s.Statements), s.Grants...) {
+			b := []byte(st.SQL)
+			for _, n := range st.Nodes {
+				b = fmt.Appendf(b, "\n%s online=%v", n.ID, n.Online)
+			}
+			parts[side+st.Pos.String()] = b
+		}
+	}
+	add("from:", from)
+	add("to:", to)
+	return state.Key(fmt.Sprintf("plan/v1/pg%d", major), parts)
+}
+
+func (p *Project) planTrees(ctx context.Context, major int, from, to *model.Schema) (*postgres.Plan, model.Errors) {
 	fromDB, errs := p.Build(ctx, major, from, nil)
 	if len(errs) > 0 {
 		return nil, prefix(errs, "base schema: ")
