@@ -39,9 +39,11 @@ func Ignored(id string, patterns []string) bool {
 	return false
 }
 
-// Drift compares stored live hashes with the live catalog. Objects rizome
-// never applied are not drift: they are someone else's.
-func Drift(stored map[string]NodeState, live map[string]string, ignore []string) []DriftItem {
+// Drift compares stored live hashes with the live catalog. An object rizome
+// never applied is someone else's, unless it was added to an object rizome
+// manages (a column or index added by hand to one of its tables): parent maps
+// such objects to their owner. Those come back with Stored "-".
+func Drift(stored map[string]NodeState, live map[string]string, parent map[string]string, ignore []string) []DriftItem {
 	var out []DriftItem
 	for id, s := range stored {
 		if Ignored(id, ignore) {
@@ -53,6 +55,14 @@ func Drift(stored map[string]NodeState, live map[string]string, ignore []string)
 		}
 		if l != s.LiveHash {
 			out = append(out, DriftItem{Node: id, Stored: s.LiveHash, Live: l})
+		}
+	}
+	for id, l := range live {
+		if _, ok := stored[id]; ok || Ignored(id, ignore) {
+			continue
+		}
+		if _, managed := stored[parent[id]]; managed {
+			out = append(out, DriftItem{Node: id, Stored: "-", Live: l})
 		}
 	}
 	slices.SortFunc(out, func(a, b DriftItem) int {

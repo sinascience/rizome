@@ -179,6 +179,36 @@ func (c *Catalog) renderNode(id string, keep func(string) bool, ann Annotations)
 	return Stmt{}, false
 }
 
+// SequenceNote is a column's sequence that serial cannot spell exactly.
+type SequenceNote struct {
+	Column, Sequence string
+	Want             string // serial's name for it, when Renamed
+	Renamed          bool   // its name is not serial's <table>_<column>_seq
+}
+
+// Sequences lists serial columns whose sequence was renamed or has its own
+// settings (start, increment, min, max, cache, cycle). State files have no
+// sequence statements: a renamed one cannot round-trip (its name is in the
+// column's default), custom settings are lost on databases built from files.
+func (c *Catalog) Sequences() []SequenceNote {
+	var out []SequenceNote
+	for _, t := range c.Tables {
+		for _, col := range t.Columns {
+			if col.seq == "" {
+				continue
+			}
+			want := t.Name + "_" + col.Name + "_seq"
+			// ponytail: Postgres shortens names over 63 bytes its own way; those are not checked.
+			renamed := len(want) <= 63 && col.seq != want
+			if renamed || !col.seqPlain {
+				out = append(out, SequenceNote{Column: col.ID, Sequence: qname(t.Schema, col.seq), Want: want, Renamed: renamed})
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b SequenceNote) int { return strings.Compare(a.Column, b.Column) })
+	return out
+}
+
 // inSchema puts objects of schemas other than public in a folder named after
 // the schema, next to its schema.sql, so one schema's files move together.
 func inSchema(schema, file string) string {
@@ -189,10 +219,9 @@ func inSchema(schema, file string) string {
 }
 
 func (c *Catalog) columnSQL(t *Table, col *Column) string {
-	// ponytail: renders as serial and drops the sequence's own settings (start, increment);
-	// a renamed sequence shows up as a hash change on pull. Add sequence nodes if that matters.
+	// Renders as serial; Sequences reports the sequences serial cannot spell.
 	serial := ""
-	if col.serial {
+	if col.seq != "" {
 		serial = map[string]string{"smallint": "smallserial", "integer": "serial", "bigint": "bigserial"}[col.Type]
 	}
 	s := QuoteIdent(col.Name) + " " + cmp.Or(serial, col.Type)

@@ -47,7 +47,8 @@ type Column struct {
 	NotNull                  bool
 	Inline                   []*Constraint
 	num                      int
-	serial                   bool // default is nextval of a sequence the column owns
+	seq                      string // sequence the column owns and takes its default from (serial)
+	seqPlain                 bool   // that sequence has serial's default settings
 }
 
 // Constraint is a constraint (own node, or folded into a column).
@@ -225,20 +226,23 @@ func readCatalog(ctx context.Context, conn queryer, declared Declared) (*Catalog
 	err = q(`SELECT a.attrelid::bigint, a.attnum, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull,
 		coalesce(pg_get_expr(d.adbin, d.adrelid), ''), a.attidentity::text, a.attgenerated::text,
 		CASE WHEN a.attcollation <> t.typcollation THEN coalesce(co.collname, '') ELSE '' END,
-		EXISTS (SELECT FROM pg_depend dp JOIN pg_class s ON s.oid = dp.objid AND s.relkind = 'S'
-			WHERE dp.classid = 'pg_class'::regclass AND dp.refclassid = 'pg_class'::regclass AND dp.refobjid = a.attrelid
-			AND dp.refobjsubid = a.attnum AND dp.deptype = 'a'
-			AND pg_get_expr(d.adbin, d.adrelid) = 'nextval(' || quote_literal(s.oid::regclass::text) || '::regclass)')
+		coalesce(sq.relname, ''), coalesce(sq.plain, true)
 		FROM pg_attribute a
 		JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
 		JOIN pg_type t ON t.oid = a.atttypid
 		LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
 		LEFT JOIN pg_collation co ON co.oid = a.attcollation
+		LEFT JOIN LATERAL (SELECT s.relname, (q.seqstart = 1 AND q.seqincrement = 1 AND q.seqmin = 1 AND q.seqcache = 1
+				AND NOT q.seqcycle AND q.seqmax = CASE t.typname WHEN 'int2' THEN 32767 WHEN 'int4' THEN 2147483647 ELSE 9223372036854775807 END) AS plain
+			FROM pg_depend dp JOIN pg_class s ON s.oid = dp.objid AND s.relkind = 'S' JOIN pg_sequence q ON q.seqrelid = s.oid
+			WHERE dp.classid = 'pg_class'::regclass AND dp.refclassid = 'pg_class'::regclass AND dp.refobjid = a.attrelid
+			AND dp.refobjsubid = a.attnum AND dp.deptype = 'a'
+			AND pg_get_expr(d.adbin, d.adrelid) = 'nextval(' || quote_literal(s.oid::regclass::text) || '::regclass)') sq ON true
 		WHERE c.relkind IN ('r', 'v') AND a.attnum > 0 AND NOT a.attisdropped AND `+userSchemas+`
 		ORDER BY 1, 2`, func(r *sql.Rows) error {
 		var rel int64
 		col := &Column{}
-		if err := r.Scan(&rel, &col.num, &col.Name, &col.Type, &col.NotNull, &col.Default, &col.Identity, &col.Generated, &col.Collation, &col.serial); err != nil {
+		if err := r.Scan(&rel, &col.num, &col.Name, &col.Type, &col.NotNull, &col.Default, &col.Identity, &col.Generated, &col.Collation, &col.seq, &col.seqPlain); err != nil {
 			return err
 		}
 		owner := relOID[rel]

@@ -103,7 +103,7 @@ func (p *Project) Status(ctx context.Context, db, slug string) (*StatusResult, m
 	if p.Cfg.Drift != nil {
 		ignore = p.Cfg.Drift.Ignore
 	}
-	r := &StatusResult{Target: db, Current: ts, Nodes: len(stored), Drift: state.Drift(stored, postgres.LiveHashes(live), ignore)}
+	r := &StatusResult{Target: db, Current: ts, Nodes: len(stored), Drift: state.Drift(stored, postgres.LiveHashes(live), postgres.Parents(live), ignore)}
 	for _, id := range d.Loaded.Tree.Order {
 		h, ok := d.Hashes[id]
 		if !ok || stored[id].Hash == h {
@@ -149,9 +149,10 @@ func (p *Project) Status(ctx context.Context, db, slug string) (*StatusResult, m
 
 // PullResult is rizome pull.
 type PullResult struct {
-	Written  []string `json:"written"`
-	Changed  []string `json:"changed_nodes"`
-	Baseline string   `json:"baseline,omitempty"`
+	Written  []string     `json:"written"`
+	Changed  []string     `json:"changed_nodes"`
+	Baseline string       `json:"baseline,omitempty"`
+	Warnings model.Errors `json:"warnings,omitempty"`
 }
 
 // Pull imports a database into state files (SM-5), or rewrites the
@@ -195,9 +196,27 @@ func (p *Project) Pull(ctx context.Context, db string, dryRun bool) (*PullResult
 		ignore = p.Cfg.Drift.Ignore
 	}
 	keep := func(id string) bool { return !state.Ignored(id, ignore) }
+	var seqErrs, seqWarns model.Errors
+	for _, n := range live.Sequences() {
+		if !keep(n.Column) {
+			continue
+		}
+		if n.Renamed {
+			seqErrs = append(seqErrs, &model.Error{Code: CodeSequence, Node: n.Column,
+				Msg: "its sequence " + n.Sequence + " is not named like serial's, and state files have no CREATE SEQUENCE",
+				Fix: "rename it on " + db + ": ALTER SEQUENCE " + n.Sequence + " RENAME TO " + postgres.QuoteIdent(n.Want) + ", then pull again"})
+			continue
+		}
+		seqWarns = append(seqWarns, &model.Error{Code: CodeSequence, Node: n.Column,
+			Msg: "its sequence " + n.Sequence + " has its own settings (start, increment, min, max, cache or cycle); the schema file says serial, so a database built from files gets the defaults",
+			Fix: "nothing changes on " + db + "; set them by hand where it matters, or reset them to the defaults"})
+	}
+	if len(seqErrs) > 0 {
+		return nil, seqErrs
+	}
 	rendered := live.Render(order, keep, func(id string) *model.Node { return wt.Schema.Nodes[id] })
 	sdir := p.Cfg.Project.SchemaDir
-	res := &PullResult{}
+	res := &PullResult{Warnings: seqWarns}
 	files := map[string]string{}
 
 	if len(wt.Schema.Statements) == 0 {
@@ -259,13 +278,52 @@ func (p *Project) Pull(ctx context.Context, db string, dryRun bool) (*PullResult
 			}
 			files[st.Pos.File] = text
 		}
-		for _, st := range rendered {
-			// ponytail: privilege drift on an existing function is not pulled
-			// yet; only new functions bring their GRANT/REVOKE along.
-			if placed[st.Main] || (st.Target != "" && placed[st.Target]) {
+		// A changed function's privileges come from the target: drop its
+		// GRANT/REVOKE statements and write the target's after it. A statement
+		// that names several functions takes all of them along.
+		regrant := map[string]bool{}
+		for id := range changed {
+			regrant[id] = placed[id] && strings.HasPrefix(id, "function:")
+		}
+		for grew := true; grew; {
+			grew = false
+			for _, g := range wt.Schema.Grants {
+				if slices.ContainsFunc(g.Grant.Targets, func(id string) bool { return regrant[id] }) {
+					for _, id := range g.Grant.Targets {
+						grew = grew || !regrant[id]
+						regrant[id] = true
+					}
+				}
+			}
+		}
+		home := map[string]string{} // function -> the file that declares it
+		for _, st := range wt.Schema.Statements {
+			if regrant[st.Nodes[0].ID] {
+				home[st.Nodes[0].ID] = st.Pos.File
+			}
+		}
+		for _, g := range wt.Schema.Grants {
+			if !regrant[g.Grant.Targets[0]] {
 				continue
 			}
+			text, ok := files[g.Pos.File]
+			if !ok {
+				b, err := os.ReadFile(filepath.Join(p.Dir, filepath.FromSlash(g.Pos.File)))
+				if err != nil {
+					return nil, Fail(CodeFiles, err.Error(), "")
+				}
+				text = string(b)
+			}
+			files[g.Pos.File] = removeStatement(text, g.SQL)
+		}
+		for _, st := range rendered {
 			f := path.Join(sdir, st.File)
+			switch {
+			case st.Target != "" && regrant[st.Target]:
+				f = home[st.Target]
+			case placed[st.Main] || (st.Target != "" && placed[st.Target]):
+				continue
+			}
 			text, ok := files[f]
 			if !ok {
 				b, _ := os.ReadFile(filepath.Join(p.Dir, filepath.FromSlash(f)))

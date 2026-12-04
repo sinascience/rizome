@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/sinascience/rizome/internal/core/changeset"
 	"github.com/sinascience/rizome/internal/core/graph"
 	"github.com/sinascience/rizome/internal/core/profile"
+	"github.com/sinascience/rizome/internal/core/state"
 	"github.com/sinascience/rizome/internal/core/version"
 	"github.com/testcontainers/testcontainers-go"
 	tcpg "github.com/testcontainers/testcontainers-go/modules/postgres"
@@ -279,6 +281,64 @@ CREATE VIEW billing.inv_view AS SELECT id, billing.total(id) AS t FROM billing.i
 	defer empty.Close()
 	if _, err := empty.Exec(script); err != nil {
 		t.Fatalf("rendered script: %v\n%s", err, script)
+	}
+	// Privileges changed by hand: drift, and pull rewrites the function's GRANTs.
+	if _, err := db.Exec("REVOKE EXECUTE ON FUNCTION billing.total(int) FROM app_reader"); err != nil {
+		t.Fatal(err)
+	}
+	if pr, _ := p.Plan(ctx, PlanOptions{DB: url}); len(pr.Drift) != 1 || pr.Drift[0].Node != "function:billing.total(integer)" {
+		t.Fatalf("privilege drift: %+v", pr.Drift)
+	}
+	if r, errs := p.Pull(ctx, url, false); len(errs) > 0 || len(r.Changed) == 0 {
+		t.Fatalf("pull privileges: %v %+v", errs, r)
+	}
+	b, _ = os.ReadFile(filepath.Join(dir, "schema", "billing", "functions", "total.sql"))
+	if strings.Contains(string(b), "app_reader") || !strings.Contains(string(b), "REVOKE ALL ON FUNCTION billing.total(integer) FROM PUBLIC") {
+		t.Errorf("function file after pull:\n%s", b)
+	}
+	if r, errs := p.Pull(ctx, url, false); len(errs) > 0 || len(r.Changed) != 0 {
+		t.Fatalf("pull after privileges changed %v (%v)", r.Changed, errs)
+	}
+	// A column added by hand to a table rizome manages is drift.
+	if _, err := db.Exec("ALTER TABLE billing.inv ADD COLUMN hotfix text"); err != nil {
+		t.Fatal(err)
+	}
+	pr, _ = p.Plan(ctx, PlanOptions{DB: url})
+	if !slices.ContainsFunc(pr.Drift, func(d state.DriftItem) bool { return d.Node == "column:billing.inv.hotfix" && d.Stored == "-" }) {
+		t.Fatalf("hand-added column not drift: %+v", pr.Drift)
+	}
+}
+
+// Serial columns whose sequence serial cannot spell: custom settings warn,
+// a renamed sequence stops pull with the rename to run.
+func TestPullSequences(t *testing.T) {
+	ctx := context.Background()
+	url := targetDB(t, "14")
+	db, _ := sql.Open("pgx/v5", url)
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE s (id bigserial PRIMARY KEY, n serial);
+ALTER SEQUENCE s_n_seq INCREMENT 5;`); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if _, errs := Init(InitOptions{Dir: dir}); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	p, errs := Open(dir, io.Discard)
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	p.UseScratch(scratch(t, "18"))
+	r, errs := p.Pull(ctx, url, true)
+	if len(errs) > 0 || len(r.Warnings) != 1 || r.Warnings[0].Node != "column:public.s.n" || r.Warnings[0].Code != CodeSequence {
+		t.Fatalf("custom settings: %v %+v", errs, r)
+	}
+	if _, err := db.Exec(`ALTER SEQUENCE s_id_seq RENAME TO s_old_seq`); err != nil {
+		t.Fatal(err)
+	}
+	_, errs = p.Pull(ctx, url, true)
+	if len(errs) != 1 || errs[0].Code != CodeSequence || !strings.Contains(errs[0].Fix, `RENAME TO s_id_seq`) {
+		t.Fatalf("renamed: %v", errs)
 	}
 }
 

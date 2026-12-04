@@ -300,6 +300,27 @@ func nullIf(s string) any {
 	return s
 }
 
+// Parents maps each column, constraint, foreign key, index and trigger to its
+// table, for drift on tables rizome manages.
+func Parents(cat *Catalog) map[string]string {
+	out := map[string]string{}
+	for _, t := range cat.Tables {
+		for _, col := range t.Columns {
+			out[col.ID] = t.ID
+		}
+		for _, k := range t.Constraints {
+			out[k.ID] = t.ID
+		}
+	}
+	for id, ix := range cat.Indexes {
+		out[id] = ix.Table
+	}
+	for id, tg := range cat.Triggers {
+		out[id] = tg.Table
+	}
+	return out
+}
+
 // LiveHashes reads the target's catalog and returns each node's live hash.
 func LiveHashes(cat *Catalog) map[string]string {
 	out := map[string]string{}

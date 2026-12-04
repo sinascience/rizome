@@ -234,11 +234,14 @@ func (p *Project) planOn(ctx context.Context, t *postgres.Target, o PlanOptions,
 	if p.Cfg.Drift != nil {
 		ignore = p.Cfg.Drift.Ignore
 	}
-	r.Drift = state.Drift(stored, postgres.LiveHashes(live), ignore)
+	r.Drift = state.Drift(stored, postgres.LiveHashes(live), postgres.Parents(live), ignore)
 	if !o.Force {
 		for _, dr := range r.Drift {
-			r.Errors = append(r.Errors, &model.Error{Code: CodeDrift, Node: dr.Node,
-				Msg: fmt.Sprintf("live definition %s differs from what rizome applied (%s)", dr.Live, dr.Stored),
+			msg := fmt.Sprintf("live definition %s differs from what rizome applied (%s)", dr.Live, dr.Stored)
+			if dr.Stored == "-" {
+				msg = "added by hand to a table rizome manages"
+			}
+			r.Errors = append(r.Errors, &model.Error{Code: CodeDrift, Node: dr.Node, Msg: msg,
 				Fix: "rizome pull --db " + o.DB + " to turn the drift into a change, or rizome force on dev"})
 		}
 	}
@@ -320,7 +323,13 @@ func (p *Project) planOn(ctx context.Context, t *postgres.Target, o PlanOptions,
 
 	// Plan on scratch: a copy of the target's managed objects -> desired.
 	// A kept object keeps the schema it lives in.
-	keepID := func(id string) bool { _, ok := stored[id]; return ok || d.Hashes[id] != "" }
+	// Objects added by hand to managed tables are cloned too, so the plan
+	// (and force) removes them like any other drift.
+	added := map[string]bool{}
+	for _, dr := range r.Drift {
+		added[dr.Node] = dr.Stored == "-"
+	}
+	keepID := func(id string) bool { _, ok := stored[id]; return ok || d.Hashes[id] != "" || added[id] }
 	keepLive := func(id string) bool {
 		if keepID(id) {
 			return true

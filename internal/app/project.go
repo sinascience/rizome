@@ -36,6 +36,7 @@ const (
 	CodeConflict    = "BASE_CONFLICT"
 	CodeExists      = "ALREADY_EXISTS"
 	CodeBadInput    = "BAD_INPUT"
+	CodeSequence    = "SEQUENCE_NOT_SERIAL"
 )
 
 // Fail wraps a single error into Errors.

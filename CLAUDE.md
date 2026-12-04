@@ -30,7 +30,9 @@ State files are built on a private scratch database (reference major =
 `project.postgres`, default 18) and read back from the catalog, so source and
 live catalogs canonicalise the same way (GR-5). Migration hash = definition +
 interface hashes of what the node uses. Targets also record a definition-only
-`live_hash` per node, read from their own catalog; drift = live_hash changed.
+`live_hash` per node, read from their own catalog; drift = live_hash changed,
+or a column, constraint, index or trigger added by hand to a table rizome
+manages (stored `-`). Other unknown objects are someone else's.
 Trees are cached in `.rizome/objects/` keyed by schema file contents.
 
 ## Commands

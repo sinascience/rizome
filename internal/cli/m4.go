@@ -225,6 +225,10 @@ func statusCmd(g *globals) *cobra.Command {
 				fprintf(w, "target  %s\nversion %s  snapshot %s\nnodes   %d recorded\n", r.Target, orNone(r.Current.Version), orNone(r.Current.Snapshot), r.Nodes)
 				fprintf(w, "drift   %d node(s)\n", len(r.Drift))
 				for _, d := range r.Drift {
+					if d.Stored == "-" {
+						fprintf(w, "  %s added by hand to a managed table\n", d.Node)
+						continue
+					}
 					fprintf(w, "  %s stored %s live %s\n", d.Node, d.Stored, d.Live)
 				}
 				fprintf(w, "pending %d node(s) (working tree vs target)\n", len(r.Pending))
@@ -261,6 +265,7 @@ func pullCmd(g *globals) *cobra.Command {
 			if len(errs) > 0 {
 				return fail(o, errs)
 			}
+			o.warnings = r.Warnings
 			next := `rizome check, then rizome change "<intent>"`
 			if r.Baseline != "" {
 				next = "git add . && git commit -m 'Adopt schema'"
