@@ -265,12 +265,16 @@ func pullCmd(g *globals) *cobra.Command {
 			if r.Baseline != "" {
 				next = "git add . && git commit -m 'Adopt schema'"
 			}
+			verb := "wrote"
+			if dry {
+				verb, next = "would write", "rizome pull --db "+db
+			}
 			return o.done(r, nil, false, func(w io.Writer) {
 				for _, f := range r.Written {
-					fprintf(w, "wrote %s\n", f)
+					fprintf(w, "%s %s\n", verb, f)
 				}
 				if r.Baseline != "" {
-					fprintf(w, "wrote %s\n", r.Baseline)
+					fprintf(w, "%s %s\n", verb, r.Baseline)
 				}
 				fprintf(w, "%d node(s) differ from schema/\n", len(r.Changed))
 			}, next)

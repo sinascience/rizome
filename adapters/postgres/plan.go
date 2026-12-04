@@ -71,7 +71,7 @@ const (
 )
 
 var (
-	createIndexRe = regexp.MustCompile(`(?is)^\s*CREATE\s+(UNIQUE\s+)?INDEX\s+(CONCURRENTLY\s+)?(IF NOT EXISTS\s+)?("?[^\s"]+"?(\."?[^\s"]+"?)?)\s+ON\s`)
+	createIndexRe = regexp.MustCompile(`(?is)^\s*CREATE\s+(UNIQUE\s+)?INDEX\s+(CONCURRENTLY\s+)?(IF NOT EXISTS\s+)?("?[^\s"]+"?(\."?[^\s"]+"?)?)\s+ON\s+(?:ONLY\s+)?("?[^\s"(]+"?(\."?[^\s"(]+"?)?)`)
 	extUpdateRe   = regexp.MustCompile(`(?is)^\s*ALTER\s+EXTENSION\s+\S+\s+UPDATE`)
 	extVersionRe  = regexp.MustCompile(`(?i)^(\s*CREATE\s+EXTENSION\s.*?)\s+VERSION\s+"[^"]*"`)
 )
@@ -169,7 +169,7 @@ func MakePlan(ctx context.Context, from, to *TempDB, declared Declared, online m
 		ddl = extVersionRe.ReplaceAllString(ddl, "$1")
 		var hz []string
 		m := createIndexRe.FindStringSubmatch(ddl)
-		goesOnline := m != nil && online[indexID(m[4])]
+		goesOnline := m != nil && online[indexID(m[4], m[6])]
 		for _, h := range s.Hazards {
 			if goesOnline && h.Type == "ACQUIRES_SHARE_LOCK" {
 				continue // built CONCURRENTLY instead
@@ -178,7 +178,7 @@ func MakePlan(ctx context.Context, from, to *TempDB, declared Declared, online m
 			addHazard(Hazard{Type: h.Type, Message: h.Message})
 		}
 		if m != nil {
-			id := indexID(m[4])
+			id := indexID(m[4], m[6])
 			if goesOnline {
 				conc := createIndexRe.ReplaceAllStringFunc(ddl, func(h string) string {
 					return strings.Replace(h, "INDEX ", "INDEX CONCURRENTLY ", 1)
@@ -272,10 +272,16 @@ func MakePlan(ctx context.Context, from, to *TempDB, declared Declared, online m
 	return p, nil
 }
 
-func indexID(name string) string {
+// indexID names the index node of a CREATE INDEX. An unqualified index name
+// lives in its table's schema.
+func indexID(name, table string) string {
 	name = strings.ReplaceAll(name, `"`, "")
 	if !strings.Contains(name, ".") {
-		name = DefaultSchema + "." + name
+		schema := DefaultSchema
+		if s, _, ok := strings.Cut(strings.ReplaceAll(table, `"`, ""), "."); ok {
+			schema = s
+		}
+		name = schema + "." + name
 	}
 	return "index:" + name
 }

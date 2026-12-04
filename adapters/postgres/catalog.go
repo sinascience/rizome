@@ -47,6 +47,7 @@ type Column struct {
 	NotNull                  bool
 	Inline                   []*Constraint
 	num                      int
+	serial                   bool // default is nextval of a sequence the column owns
 }
 
 // Constraint is a constraint (own node, or folded into a column).
@@ -223,7 +224,11 @@ func readCatalog(ctx context.Context, conn queryer, declared Declared) (*Catalog
 	colByNum := map[int64]map[int]*Column{}
 	err = q(`SELECT a.attrelid::bigint, a.attnum, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull,
 		coalesce(pg_get_expr(d.adbin, d.adrelid), ''), a.attidentity::text, a.attgenerated::text,
-		CASE WHEN a.attcollation <> t.typcollation THEN coalesce(co.collname, '') ELSE '' END
+		CASE WHEN a.attcollation <> t.typcollation THEN coalesce(co.collname, '') ELSE '' END,
+		EXISTS (SELECT FROM pg_depend dp JOIN pg_class s ON s.oid = dp.objid AND s.relkind = 'S'
+			WHERE dp.classid = 'pg_class'::regclass AND dp.refclassid = 'pg_class'::regclass AND dp.refobjid = a.attrelid
+			AND dp.refobjsubid = a.attnum AND dp.deptype = 'a'
+			AND pg_get_expr(d.adbin, d.adrelid) = 'nextval(' || quote_literal(s.oid::regclass::text) || '::regclass)')
 		FROM pg_attribute a
 		JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
 		JOIN pg_type t ON t.oid = a.atttypid
@@ -233,7 +238,7 @@ func readCatalog(ctx context.Context, conn queryer, declared Declared) (*Catalog
 		ORDER BY 1, 2`, func(r *sql.Rows) error {
 		var rel int64
 		col := &Column{}
-		if err := r.Scan(&rel, &col.num, &col.Name, &col.Type, &col.NotNull, &col.Default, &col.Identity, &col.Generated, &col.Collation); err != nil {
+		if err := r.Scan(&rel, &col.num, &col.Name, &col.Type, &col.NotNull, &col.Default, &col.Identity, &col.Generated, &col.Collation, &col.serial); err != nil {
 			return err
 		}
 		owner := relOID[rel]

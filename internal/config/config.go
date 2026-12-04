@@ -160,8 +160,9 @@ drift {
 }
 
 target "local" {
-  url = env("LOCAL_DATABASE_URL")
+  url         = env("LOCAL_DATABASE_URL")
   allow_force = true
+  trusted     = true   # rizome pull may import from it
 }
 `
 }

@@ -285,7 +285,7 @@ func planKey(major int, from, to *model.Schema) string {
 	}
 	add("from:", from)
 	add("to:", to)
-	return state.Key(fmt.Sprintf("plan/v1/pg%d", major), parts)
+	return state.Key(fmt.Sprintf("plan/v2/pg%d", major), parts)
 }
 
 func (p *Project) planTrees(ctx context.Context, major int, from, to *model.Schema) (*postgres.Plan, model.Errors) {

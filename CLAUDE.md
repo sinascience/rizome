@@ -63,7 +63,8 @@ test or a dev run at a non-local database. Scratch URLs must be localhost.
   name fold into the column.
 - Effective feature: own label, else the parent table's.
 - Schemas other than public are `schema:<name>` nodes (`CREATE SCHEMA`), selected
-  in profiles like any node. Objects in them depend on them.
+  in profiles like any node. Objects in them depend on them. `pull` writes
+  them under `schema/<name>/` (`schema.sql`, `tables/`, ...).
 - Privileges: only `GRANT`/`REVOKE ... ON FUNCTION` (FN-6) are accepted; they
   create no node, run after every CREATE, and change the function's hash.
   Other GRANTs are P1. Grantees are created on scratch, never on targets

@@ -227,7 +227,7 @@ func TestPullRoundTrip(t *testing.T) {
 	defer db.Close()
 	setup := `DO $r$ BEGIN CREATE ROLE app_reader NOLOGIN; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $r$;
 CREATE SCHEMA billing;
-CREATE TABLE billing.inv (id int PRIMARY KEY, total int NOT NULL DEFAULT 0, note text UNIQUE);
+CREATE TABLE billing.inv (id int PRIMARY KEY, seq bigserial, total int NOT NULL DEFAULT 0, note text UNIQUE);
 CREATE FUNCTION billing.total(i int) RETURNS int LANGUAGE sql SECURITY DEFINER SET search_path = billing
   BEGIN ATOMIC SELECT total FROM billing.inv WHERE id = i; END;
 REVOKE ALL ON FUNCTION billing.total(int) FROM PUBLIC;
@@ -250,7 +250,7 @@ CREATE VIEW billing.inv_view AS SELECT id, billing.total(id) AS t FROM billing.i
 	if len(errs) > 0 || r.Baseline == "" {
 		t.Fatalf("first pull: %v %+v", errs, r)
 	}
-	b, _ := os.ReadFile(filepath.Join(dir, "schema", "functions", "total.sql"))
+	b, _ := os.ReadFile(filepath.Join(dir, "schema", "billing", "functions", "total.sql"))
 	if !strings.Contains(string(b), "GRANT EXECUTE ON FUNCTION billing.total(integer) TO app_reader") {
 		t.Errorf("function file lacks its privileges:\n%s", b)
 	}
