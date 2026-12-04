@@ -292,8 +292,39 @@ func (p *Project) planOn(ctx context.Context, t *postgres.Target, o PlanOptions,
 		}
 	}
 
+	// Roles are cluster-level and never created by rizome (FN-6 grants).
+	roles := map[string]bool{}
+	for _, g := range d.Loaded.Schema.Grants {
+		for _, role := range g.Grant.Roles {
+			roles[role] = true
+		}
+	}
+	for _, role := range slices.Sorted(mapKeys(roles)) {
+		ok, err := t.Requirement(ctx, "SELECT 1 FROM pg_roles WHERE rolname = '"+strings.ReplaceAll(role, "'", "''")+"'")
+		if err != nil || !ok {
+			r.Errors = append(r.Errors, &model.Error{Code: CodeRequirement, Pos: d.Loaded.Schema.Grants[0].Pos,
+				Msg: "role " + role + " does not exist on the target (it is granted privileges)",
+				Fix: "create the role on the server (CREATE ROLE " + role + "); rizome does not manage roles"})
+		}
+	}
+
 	// Plan on scratch: a copy of the target's managed objects -> desired.
-	keepLive := func(id string) bool { _, ok := stored[id]; return ok || d.Hashes[id] != "" }
+	// A kept object keeps the schema it lives in.
+	keepID := func(id string) bool { _, ok := stored[id]; return ok || d.Hashes[id] != "" }
+	keepLive := func(id string) bool {
+		if keepID(id) {
+			return true
+		}
+		if !strings.HasPrefix(id, "schema:") {
+			return false
+		}
+		for _, u := range live.Graph.UsedBy(id) {
+			if keepID(u) {
+				return true
+			}
+		}
+		return false
+	}
 	clone, errs := p.clone(ctx, major, live, keepLive)
 	if len(errs) > 0 {
 		return nil, errs

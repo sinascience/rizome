@@ -45,11 +45,31 @@ func ParseDir(fsys fs.FS, dir string) (*model.Schema, error) {
 			}
 		}
 	}
+	errs = append(errs, CheckGrants(s)...)
 	if len(errs) > 0 {
 		return s, errs
 	}
 	return s, nil
 }
+
+// CheckGrants reports GRANT/REVOKE statements on functions the schema
+// does not declare.
+func CheckGrants(s *model.Schema) model.Errors {
+	var errs model.Errors
+	for _, g := range s.Grants {
+		for _, id := range g.Grant.Targets {
+			if s.Nodes[id] == nil {
+				errs = append(errs, &model.Error{Code: CodeUnknownTarget, Node: id, Pos: g.Pos,
+					Msg: "privileges are set on a function the schema does not declare",
+					Fix: "check the function name and argument types in " + g.Pos.String()})
+			}
+		}
+	}
+	return errs
+}
+
+// CodeUnknownTarget is a GRANT on a node that does not exist.
+const CodeUnknownTarget = "UNKNOWN_NODE"
 
 // ParseFile parses one state file.
 func ParseFile(file, src string) ([]*model.Statement, model.Errors) {
@@ -160,6 +180,17 @@ func (p *parser) statement(all []token, anns []model.Annotation) *model.Statemen
 		p.fail(first, model.CodeForbiddenStatement, "", "data statement "+strings.ToUpper(head)+" is not allowed in state files",
 			"move data changes to a data job")
 		return nil
+	case head == "grant" || head == "revoke":
+		if len(anns) > 0 {
+			p.fail(first, model.CodeMisplacedAnnotation, "", "annotations cannot be set on "+strings.ToUpper(head),
+				"move them above the CREATE statement of the object")
+		}
+		g := p.grant(&cursor{toks: toks, i: 1}, head == "revoke")
+		if g == nil {
+			return nil
+		}
+		st.Grant = g
+		return st
 	case head != "create":
 		p.fail(first, model.CodeUnsupportedStmt, "", strings.ToUpper(head)+" statements are not supported in state files",
 			"remove it; state files hold CREATE statements only")
@@ -189,6 +220,9 @@ func (p *parser) statement(all []token, anns []model.Annotation) *model.Statemen
 	case c.peek().is("extension"):
 		c.next()
 		n = p.extension(c)
+	case c.peek().is("schema"):
+		c.next()
+		n = p.schema(c)
 	default:
 		what := strings.ToUpper(c.peek().val)
 		if c.peek().is("temp") || c.peek().is("temporary") || c.peek().is("unlogged") {

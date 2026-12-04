@@ -10,11 +10,12 @@ import (
 
 // Stmt is one rendered CREATE statement and the nodes it creates.
 type Stmt struct {
-	Kind  model.Kind // kind of the main node
-	Main  string     // main node ID
-	Nodes []string
-	SQL   string // without trailing semicolon
-	File  string // suggested state file, e.g. tables/account.sql
+	Kind   model.Kind // kind of the main node
+	Main   string     // main node ID
+	Nodes  []string
+	SQL    string // without trailing semicolon
+	File   string // suggested state file, e.g. tables/account.sql
+	Target string // GRANT/REVOKE statements: the function they apply to
 }
 
 // Annotations gives the source annotations of a node (nil if none).
@@ -35,6 +36,9 @@ func (c *Catalog) Render(order []string, keep func(string) bool, ann Annotations
 		}
 		if st, ok := c.renderNode(id, keep, ann); ok {
 			out = append(out, st)
+			if f := c.Functions[id]; f != nil && f.ACL != "" {
+				out = append(out, Stmt{Kind: "grant", SQL: strings.Join(f.grantSQL(), ";\n"), File: st.File, Target: id})
+			}
 		}
 	}
 	return out
@@ -79,6 +83,9 @@ func (c *Catalog) renderNode(id string, keep func(string) bool, ann Annotations)
 	}
 	head := annotationLines(get(id), "", false)
 	switch {
+	case c.Schemas[id] != nil:
+		sc := c.Schemas[id]
+		return Stmt{Kind: model.KindSchema, Main: id, Nodes: []string{id}, SQL: head + "CREATE SCHEMA " + QuoteIdent(sc.Name), File: "schemas/" + sc.Name + ".sql"}, true
 	case c.Extensions[id] != nil:
 		e := c.Extensions[id]
 		sql := "CREATE EXTENSION " + QuoteIdent(e.Name)

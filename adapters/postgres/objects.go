@@ -177,6 +177,21 @@ func (p *parser) trigger(c *cursor) *model.Node {
 		Schema: s, Name: t, Sub: name, Parent: model.ID(model.KindTable, s, t, "")}
 }
 
+// schema: CREATE SCHEMA [IF NOT EXISTS] name [AUTHORIZATION role]
+func (p *parser) schema(c *cursor) *model.Node {
+	c.accept("if", "not", "exists")
+	if c.peek().is("authorization") {
+		p.fail(c.peek(), model.CodeUnnamedObject, "", "schema has no name", "write CREATE SCHEMA <name>")
+		return nil
+	}
+	name, ok := c.name()
+	if !ok {
+		p.expected(c.peek(), "schema name")
+		return nil
+	}
+	return &model.Node{ID: model.ID(model.KindSchema, name, name, ""), Kind: model.KindSchema, Schema: name, Name: name}
+}
+
 // extension: CREATE EXTENSION [IF NOT EXISTS] name [WITH] [SCHEMA s] ...
 func (p *parser) extension(c *cursor) *model.Node {
 	c.accept("if", "not", "exists")
@@ -201,16 +216,28 @@ func (p *parser) extension(c *cursor) *model.Node {
 // The ID carries the identity argument types in Postgres's regprocedure
 // spelling, e.g. function:public.f(integer,text).
 func (p *parser) function(c *cursor) *model.Node {
+	id, ok := p.funcSig(c)
+	if !ok {
+		return nil
+	}
+	_, rest, _ := strings.Cut(strings.TrimPrefix(id, "function:"), ".")
+	s := strings.TrimPrefix(id, "function:")
+	s = s[:len(s)-len(rest)-1]
+	return &model.Node{ID: id, Kind: model.KindFunction, Schema: s, Name: rest}
+}
+
+// funcSig reads name(args) and returns the function node ID.
+func (p *parser) funcSig(c *cursor) (string, bool) {
 	s, name, ok := c.qualified()
 	if !ok {
 		p.expected(c.peek(), "function name")
-		return nil
+		return "", false
 	}
 	argTok := c.peek()
 	args, ok := c.group()
 	if !ok {
 		p.expected(argTok, "argument list")
-		return nil
+		return "", false
 	}
 	var types []string
 	for _, a := range args {
@@ -218,14 +245,73 @@ func (p *parser) function(c *cursor) *model.Node {
 		if !ok {
 			p.fail(argTok, model.CodeSyntax, "", "cannot read function argument "+quoteTok(join(a)),
 				"write arguments as [mode] [name] type [DEFAULT value]")
-			return nil
+			return "", false
 		}
 		if t != "" {
 			types = append(types, t)
 		}
 	}
 	sig := name + "(" + strings.Join(types, ",") + ")"
-	return &model.Node{ID: model.ID(model.KindFunction, s, sig, ""), Kind: model.KindFunction, Schema: s, Name: sig}
+	return model.ID(model.KindFunction, s, sig, ""), true
+}
+
+// grant reads GRANT privs ON FUNCTION f(args)[, ...] TO roles [WITH GRANT OPTION]
+// or REVOKE [GRANT OPTION FOR] privs ON FUNCTION ... FROM roles [CASCADE].
+// Only function privileges are part of this release (FN-6); grants on other
+// objects are P1.
+func (p *parser) grant(c *cursor, revoke bool) *model.Grant {
+	verb := "GRANT"
+	if revoke {
+		verb = "REVOKE"
+		c.accept("grant", "option", "for")
+	}
+	for c.i < len(c.toks) && !c.peek().is("on") && !c.peek().is("to") && !c.peek().is("from") {
+		c.next()
+	}
+	if !c.accept("on") {
+		p.fail(c.peek(), model.CodeUnsupportedStmt, "", verb+" of a role is not supported in state files",
+			"manage role membership outside rizome")
+		return nil
+	}
+	if !c.accept("function") && !c.accept("routine") {
+		what := strings.ToUpper(c.peek().val)
+		p.fail(c.peek(), model.CodeUnsupportedStmt, "", verb+" ON "+what+" is not supported in this release; only function privileges are",
+			"remove it, or keep it outside schema/")
+		return nil
+	}
+	g := &model.Grant{}
+	for {
+		id, ok := p.funcSig(c)
+		if !ok {
+			return nil
+		}
+		g.Targets = append(g.Targets, id)
+		if !c.punct(",") {
+			break
+		}
+	}
+	if !c.accept("to") && !c.accept("from") {
+		p.expected(c.peek(), "TO or FROM")
+		return nil
+	}
+	for {
+		t := c.next()
+		switch {
+		case t.is("public"):
+		case t.is("current_user") || t.is("session_user") || t.is("current_role"):
+			p.fail(t, model.CodeUnsupportedStmt, "", strings.ToUpper(t.val)+" differs per database", "name the role")
+			return nil
+		case t.kind == tIdent || t.kind == tQuoted:
+			g.Roles = append(g.Roles, t.val)
+		default:
+			p.expected(t, "role name")
+			return nil
+		}
+		if !c.punct(",") {
+			break
+		}
+	}
+	return g
 }
 
 // multiWord are type names whose first word is not an argument name.

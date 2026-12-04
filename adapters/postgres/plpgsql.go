@@ -61,6 +61,10 @@ func (c *Catalog) AddPlpgsqlEdges(ctx context.Context, db *sql.DB) (map[string][
 				detected[f.ID] = append(detected[f.ID], to)
 			}
 		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
 		rows.Close()
 	}
 	return detected, nil
@@ -96,6 +100,10 @@ func (c *Catalog) CheckFunctions(ctx context.Context, db *sql.DB) ([]FunctionIss
 				return nil, err
 			}
 			out = append(out, is)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
 		}
 		rows.Close()
 	}

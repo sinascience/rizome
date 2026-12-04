@@ -213,6 +213,45 @@ func MakePlan(ctx context.Context, from, to *TempDB, declared Declared, online m
 	if err != nil {
 		return nil, fail(err)
 	}
+	// Function privileges (FN-6): pg-schema-diff does not plan them, and a
+	// recreated function starts from the default, so compare after the DDL.
+	var fix []string
+	for _, id := range sortedKeys(toCat.Functions) {
+		a, t := after.Functions[id], toCat.Functions[id]
+		if a == nil || a.ACL == t.ACL {
+			continue
+		}
+		sig := strings.TrimPrefix(id, "function:")
+		fix = append(fix, "REVOKE ALL ON FUNCTION "+sig+" FROM PUBLIC")
+		for _, e := range a.grants() {
+			if who, _, _ := strings.Cut(e, "="); who != "PUBLIC" {
+				fix = append(fix, "REVOKE ALL ON FUNCTION "+sig+" FROM "+who)
+			}
+		}
+		if t.ACL == "" {
+			fix = append(fix, "GRANT EXECUTE ON FUNCTION "+sig+" TO PUBLIC")
+		} else {
+			fix = append(fix, t.grantSQL()[1:]...)
+		}
+	}
+	if len(fix) > 0 {
+		for _, q := range fix {
+			if _, err := from.DB.ExecContext(ctx, q); err != nil {
+				return nil, fail(fmt.Errorf("%s: %w", q, err))
+			}
+		}
+		if p.Steps[0].Online {
+			p.Steps = append([]Step{{}}, p.Steps...)
+		}
+		p.Steps[0].Statements = append(p.Steps[0].Statements, fix...)
+		p.Steps[0].Hazards = append(p.Steps[0].Hazards, "AUTHZ_UPDATE")
+		addHazard(Hazard{Type: "AUTHZ_UPDATE", Message: "function privileges change"})
+		slices.SortFunc(p.Hazards, func(a, b Hazard) int { return strings.Compare(a.Type+a.Message, b.Type+b.Message) })
+		p.Cost = cost(p)
+		if after, err = ReadCatalog(ctx, from.DB, declared); err != nil {
+			return nil, fail(err)
+		}
+	}
 	var errs model.Errors
 	for _, id := range toCat.Graph.IDs() {
 		a, want := after.Graph.Nodes[id], toCat.Graph.Nodes[id]
@@ -269,18 +308,44 @@ func cost(p *Plan) string {
 	return strings.Join(parts, " · ")
 }
 
-// runOn executes the plan (steps after the drops already ran in pass 1).
+// runOn executes the plan on the scratch copy (pass-1 drops already ran).
+// Inside the transaction step, a statement that fails is retried after the
+// others, and the order that worked becomes the plan's order: pg-schema-diff
+// can emit a BEGIN ATOMIC function before a table its body reads.
 func (p *Plan) runOn(ctx context.Context, db *TempDB) error {
-	for i, s := range p.Steps {
-		stmts := s.Statements
-		if i == 0 && !s.Online {
-			stmts = stmts[len(p.Dropped):]
-		}
-		for _, st := range stmts {
-			if _, err := db.DB.ExecContext(ctx, st); err != nil {
-				return fmt.Errorf("%s: %w", firstLine(st), err)
+	for i := range p.Steps {
+		s := &p.Steps[i]
+		if s.Online {
+			for _, st := range s.Statements {
+				if _, err := db.DB.ExecContext(ctx, st); err != nil {
+					return fmt.Errorf("%s: %w", firstLine(st), err)
+				}
 			}
+			continue
 		}
+		skip := 0
+		if i == 0 {
+			skip = len(p.Dropped)
+		}
+		done := slices.Clone(s.Statements[:skip])
+		pending := s.Statements[skip:]
+		var lastErr error
+		for len(pending) > 0 {
+			var next []string
+			for _, st := range pending {
+				if _, err := db.DB.ExecContext(ctx, st); err != nil {
+					next = append(next, st)
+					lastErr = fmt.Errorf("%s: %w", firstLine(st), err)
+					continue
+				}
+				done = append(done, st)
+			}
+			if len(next) == len(pending) {
+				return lastErr
+			}
+			pending = next
+		}
+		s.Statements = done
 	}
 	return nil
 }
@@ -304,6 +369,8 @@ func (c *Catalog) dropSQL(id string) string {
 		return "DROP TRIGGER " + QuoteIdent(id[strings.LastIndex(id, ".")+1:]) + " ON " + qname(t.Schema, t.Name)
 	case c.Functions[id] != nil:
 		return "DROP FUNCTION " + strings.TrimPrefix(id, "function:")
+	case c.Schemas[id] != nil:
+		return "DROP SCHEMA " + QuoteIdent(c.Schemas[id].Name)
 	case c.Indexes[id] != nil:
 		return "DROP INDEX " + strings.TrimPrefix(strings.TrimPrefix(id, "index:"), DefaultSchema+".")
 	}

@@ -170,6 +170,9 @@ func describe(k model.Kind, a, b *TreeNode) string {
 		}
 	}
 	if k == model.KindFunction {
+		if x["def"] == y["def"] {
+			return "privileges changed"
+		}
 		if a.Iface == b.Iface {
 			return "body changed"
 		}

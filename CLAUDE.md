@@ -62,6 +62,12 @@ test or a dev run at a non-local database. Scratch URLs must be localhost.
   Without source (pull), single-column constraints with Postgres's default
   name fold into the column.
 - Effective feature: own label, else the parent table's.
+- Schemas other than public are `schema:<name>` nodes (`CREATE SCHEMA`), selected
+  in profiles like any node. Objects in them depend on them.
+- Privileges: only `GRANT`/`REVOKE ... ON FUNCTION` (FN-6) are accepted; they
+  create no node, run after every CREATE, and change the function's hash.
+  Other GRANTs are P1. Grantees are created on scratch, never on targets
+  (missing role = REQUIREMENT_FAILED). ACLs are read owner-independent.
 - Errors: `*model.Error` with a stable UPPER_SNAKE `Code` (never renamed),
   node, file:line, message and fix. Collect all errors.
 - Config `rizome.hcl`; target state schema `rizome_migration`; local store `.rizome/`.

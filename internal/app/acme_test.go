@@ -217,3 +217,75 @@ func TestBundleOffline(t *testing.T) {
 		t.Error("bundle lacks its version file")
 	}
 }
+
+// Pull imports a database with a non-public schema and function privileges;
+// pulling the same database again finds nothing to change.
+func TestPullRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	url := targetDB(t, "14")
+	db, _ := sql.Open("pgx/v5", url)
+	defer db.Close()
+	setup := `DO $r$ BEGIN CREATE ROLE app_reader NOLOGIN; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $r$;
+CREATE SCHEMA billing;
+CREATE TABLE billing.inv (id int PRIMARY KEY, total int NOT NULL DEFAULT 0, note text UNIQUE);
+CREATE FUNCTION billing.total(i int) RETURNS int LANGUAGE sql SECURITY DEFINER SET search_path = billing
+  BEGIN ATOMIC SELECT total FROM billing.inv WHERE id = i; END;
+REVOKE ALL ON FUNCTION billing.total(int) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION billing.total(int) TO app_reader;
+CREATE VIEW billing.inv_view AS SELECT id, billing.total(id) AS t FROM billing.inv;`
+	if _, err := db.Exec(setup); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if _, errs := Init(InitOptions{Dir: dir}); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	p, errs := Open(dir, io.Discard)
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	p.UseScratch(scratch(t, "18"))
+	p.UseScratch(scratch(t, "14"))
+	r, errs := p.Pull(ctx, url, false)
+	if len(errs) > 0 || r.Baseline == "" {
+		t.Fatalf("first pull: %v %+v", errs, r)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "schema", "functions", "total.sql"))
+	if !strings.Contains(string(b), "GRANT EXECUTE ON FUNCTION billing.total(integer) TO app_reader") {
+		t.Errorf("function file lacks its privileges:\n%s", b)
+	}
+	r, errs = p.Pull(ctx, url, false)
+	if len(errs) > 0 || len(r.Changed) != 0 {
+		t.Fatalf("second pull changed %v (%v)", r.Changed, errs)
+	}
+	// Adopting the target records it without changing anything.
+	a, errs := p.Apply(ctx, PlanOptions{DB: url}, "test")
+	if len(errs) > 0 || len(a.Errors) > 0 || !a.Plan.Empty() {
+		t.Fatalf("adopt: %v %v\n%s", errs, a.Errors, a.SQL)
+	}
+}
+
+// A grantee missing on the target blocks before any step runs.
+func TestMissingRoleBlocks(t *testing.T) {
+	ctx := context.Background()
+	p := acmeProject(t)
+	f := filepath.Join(p.Dir, "schema", "functions", "normalize_email.sql")
+	b, _ := os.ReadFile(f)
+	b = append(b, []byte("\nGRANT EXECUTE ON FUNCTION normalize_email(citext) TO rizome_missing_role_x;\n")...)
+	if err := os.WriteFile(f, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Roles are cluster-wide and scratch builds create grantees, so the
+	// target lives on the PG14 server, checked before anything builds there.
+	pr, errs := p.Plan(ctx, PlanOptions{DB: targetDB(t, "14"), AllowHazards: []string{"all"}})
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	found := false
+	for _, e := range pr.Errors {
+		found = found || (e.Code == CodeRequirement && strings.Contains(e.Msg, "rizome_missing_role_x"))
+	}
+	if !found {
+		t.Errorf("want REQUIREMENT_FAILED for the role, got %v", pr.Errors)
+	}
+}

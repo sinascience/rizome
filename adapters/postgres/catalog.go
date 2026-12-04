@@ -26,6 +26,7 @@ type Catalog struct {
 	Functions  map[string]*Function
 	Triggers   map[string]*Trigger
 	Extensions map[string]*Extension
+	Schemas    map[string]*Schema
 	Major      int
 
 	oids map[objKey]string // catalog object -> node ID
@@ -80,6 +81,9 @@ type Trigger struct {
 	tableOID                int64
 }
 
+// Schema is a (non-public) schema node.
+type Schema struct{ ID, Name string }
+
 // Extension is an extension node.
 type Extension struct{ ID, Schema, Name, Version string }
 
@@ -132,7 +136,7 @@ type queryer interface {
 func readCatalog(ctx context.Context, conn queryer, declared Declared) (*Catalog, error) {
 	var err error
 	c := &Catalog{Graph: graph.New(), Tables: map[string]*Table{}, Indexes: map[string]*Index{}, Views: map[string]*View{},
-		Functions: map[string]*Function{}, Triggers: map[string]*Trigger{}, Extensions: map[string]*Extension{},
+		Functions: map[string]*Function{}, Triggers: map[string]*Trigger{}, Extensions: map[string]*Extension{}, Schemas: map[string]*Schema{},
 		oids: map[objKey]string{}}
 	var v int
 	if err := conn.QueryRowContext(ctx, "SELECT current_setting('server_version_num')::int").Scan(&v); err != nil {
@@ -151,6 +155,23 @@ func readCatalog(ctx context.Context, conn queryer, declared Declared) (*Catalog
 			}
 		}
 		return rows.Err()
+	}
+
+	// Schemas (public always exists and is not a node).
+	err = q(`SELECT n.oid::bigint, n.nspname FROM pg_namespace n
+		WHERE n.nspname <> 'public' AND `+userSchemas+` AND `+notExtMember("pg_namespace", "n.oid")+` ORDER BY 2`, func(r *sql.Rows) error {
+		var oid int64
+		sc := &Schema{}
+		if err := r.Scan(&oid, &sc.Name); err != nil {
+			return err
+		}
+		sc.ID = model.ID(model.KindSchema, sc.Name, sc.Name, "")
+		c.Schemas[sc.ID] = sc
+		c.oids[objKey{"pg_namespace", oid, 0}] = sc.ID
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	// Extensions.
@@ -330,14 +351,22 @@ func readCatalog(ctx context.Context, conn queryer, declared Declared) (*Catalog
 	// Functions.
 	err = q(`SELECT p.oid::bigint, n.nspname, p.proname,
 		coalesce((SELECT string_agg(format_type(t, NULL), ',' ORDER BY o) FROM unnest(p.proargtypes::oid[]) WITH ORDINALITY u(t, o)), ''),
-		pg_get_functiondef(p.oid), pg_get_function_result(p.oid), coalesce(p.proacl::text, ''), l.lanname, coalesce(p.prosrc, '')
+		pg_get_functiondef(p.oid), pg_get_function_result(p.oid),
+		`+aclList("coalesce(p.proacl, acldefault('f', p.proowner))")+`, `+aclList("acldefault('f', p.proowner)")+`,
+		l.lanname, coalesce(p.prosrc, '')
 		FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace JOIN pg_language l ON l.oid = p.prolang
 		WHERE p.prokind = 'f' AND `+userSchemas+` AND `+notExtMember("pg_proc", "p.oid")+`
 		ORDER BY 2, 3, 4`, func(r *sql.Rows) error {
-		var schema, name, args string
+		var schema, name, args, defACL string
 		f := &Function{}
-		if err := r.Scan(&f.oid, &schema, &name, &args, &f.Def, &f.Result, &f.ACL, &f.Lang, &f.Body); err != nil {
+		if err := r.Scan(&f.oid, &schema, &name, &args, &f.Def, &f.Result, &f.ACL, &defACL, &f.Lang, &f.Body); err != nil {
 			return err
+		}
+		switch f.ACL {
+		case defACL:
+			f.ACL = "" // default privileges (EXECUTE to PUBLIC)
+		case "":
+			f.ACL = aclNone // everything revoked
 		}
 		f.ID = model.ID(model.KindFunction, schema, name+"("+args+")", "")
 		c.Functions[f.ID] = f
@@ -452,6 +481,42 @@ func (c *Catalog) resolve(k objKey) string {
 	return ""
 }
 
+// aclNone marks an ACL with no entries besides the owner's.
+const aclNone = "none"
+
+// grants returns the explicit "grantee=PRIVILEGE[*]" entries ("" = default).
+func (f *Function) grants() []string {
+	if f.ACL == "" || f.ACL == aclNone {
+		return nil
+	}
+	return strings.Split(f.ACL, ",")
+}
+
+// grantSQL sets f's privileges from scratch: revoke the default, then grant.
+func (f *Function) grantSQL() []string {
+	sig := strings.TrimPrefix(f.ID, "function:")
+	out := []string{"REVOKE ALL ON FUNCTION " + sig + " FROM PUBLIC"}
+	for _, e := range f.grants() {
+		who, priv, _ := strings.Cut(e, "=")
+		q := "GRANT " + strings.TrimSuffix(priv, "*") + " ON FUNCTION " + sig + " TO " + who
+		if strings.HasSuffix(priv, "*") {
+			q += " WITH GRANT OPTION"
+		}
+		out = append(out, q)
+	}
+	return out
+}
+
+// aclList renders an ACL as sorted "grantee=PRIVILEGE[*]" entries without
+// the owner's own rows, so it reads the same whoever owns the object
+// (scratch and targets have different owners).
+func aclList(acl string) string {
+	return `coalesce((SELECT string_agg(e, ',' ORDER BY e) FROM (
+		SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(a.grantee)) END
+		       || '=' || a.privilege_type || CASE WHEN a.is_grantable THEN '*' ELSE '' END AS e
+		FROM aclexplode(` + acl + `) a WHERE a.grantee <> p.proowner) x), '')`
+}
+
 func defaultConstraintName(contype, table, col string) string {
 	switch contype {
 	case "p":
@@ -485,6 +550,9 @@ func (c *Catalog) buildNodes() {
 			i = mustJSON(iface)
 		}
 		g.Add(&graph.Node{ID: id, Kind: k, Def: d, Iface: i})
+	}
+	for _, sc := range c.Schemas {
+		add(sc.ID, model.KindSchema, map[string]string{"name": sc.Name}, nil)
 	}
 	for _, e := range c.Extensions {
 		add(e.ID, model.KindExtension, map[string]string{"name": e.Name, "schema": e.Schema}, map[string]string{"name": e.Name})

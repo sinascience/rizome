@@ -18,7 +18,7 @@ const (
 )
 
 var kindOrder = map[model.Kind]int{
-	model.KindExtension: 0, model.KindFunction: 1, model.KindTable: 2,
+	model.KindSchema: -1, model.KindExtension: 0, model.KindFunction: 1, model.KindTable: 2,
 	model.KindView: 3, model.KindIndex: 4, model.KindTrigger: 5,
 }
 
@@ -33,17 +33,6 @@ func Build(ctx context.Context, db *sql.DB, s *model.Schema) model.Errors {
 	defer conn.Close()
 	if _, err := conn.ExecContext(ctx, "SET check_function_bodies = off"); err != nil {
 		return model.Errors{{Code: CodeScratch, Msg: err.Error()}}
-	}
-	schemas := map[string]bool{}
-	for _, n := range s.Nodes {
-		if n.Schema != DefaultSchema {
-			schemas[n.Schema] = true
-		}
-	}
-	for _, sc := range sortedSet(schemas) {
-		if _, err := conn.ExecContext(ctx, "CREATE SCHEMA IF NOT EXISTS "+QuoteIdent(sc)); err != nil {
-			return model.Errors{{Code: CodeScratch, Msg: err.Error()}}
-		}
 	}
 	pending := slices.Clone(s.Statements)
 	slices.SortStableFunc(pending, func(a, b *model.Statement) int {
@@ -69,6 +58,30 @@ func Build(ctx context.Context, db *sql.DB, s *model.Schema) model.Errors {
 	for _, st := range pending {
 		errs = append(errs, statementError(st, failures[st]))
 	}
+	if len(errs) > 0 || len(s.Grants) == 0 {
+		return errs
+	}
+	// Privileges last: every object exists now. Grantees are created on the
+	// scratch server (roles are cluster-wide); never on a target.
+	roles := map[string]bool{}
+	for _, g := range s.Grants {
+		for _, r := range g.Grant.Roles {
+			roles[r] = true
+		}
+	}
+	for _, r := range sortedSet(roles) {
+		q := `DO $r$ BEGIN CREATE ROLE ` + QuoteIdent(r) + ` NOLOGIN; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $r$`
+		if _, err := conn.ExecContext(ctx, q); err != nil {
+			return model.Errors{{Code: CodeScratch, Msg: "create role " + r + " on scratch: " + err.Error()}}
+		}
+	}
+	for _, g := range s.Grants {
+		if _, err := conn.ExecContext(ctx, g.SQL); err != nil {
+			e := statementError(g, err)
+			e.Node = g.Grant.Targets[0]
+			errs = append(errs, e)
+		}
+	}
 	return errs
 }
 
@@ -80,8 +93,11 @@ const (
 )
 
 func statementError(st *model.Statement, err error) *model.Error {
-	n := st.Nodes[0]
-	e := &model.Error{Code: CodeBuildFailed, Node: n.ID, Pos: st.Pos, Msg: err.Error(),
+	node := ""
+	if len(st.Nodes) > 0 {
+		node = st.Nodes[0].ID
+	}
+	e := &model.Error{Code: CodeBuildFailed, Node: node, Pos: st.Pos, Msg: err.Error(),
 		Fix: "fix " + st.Pos.String() + " so Postgres accepts it, then rizome check"}
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) {

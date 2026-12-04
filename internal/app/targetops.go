@@ -260,7 +260,9 @@ func (p *Project) Pull(ctx context.Context, db string, dryRun bool) (*PullResult
 			files[st.Pos.File] = text
 		}
 		for _, st := range rendered {
-			if placed[st.Main] {
+			// ponytail: privilege drift on an existing function is not pulled
+			// yet; only new functions bring their GRANT/REVOKE along.
+			if placed[st.Main] || (st.Target != "" && placed[st.Target]) {
 				continue
 			}
 			f := path.Join(sdir, st.File)

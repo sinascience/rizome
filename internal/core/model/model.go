@@ -15,6 +15,7 @@ type Kind string
 
 // P0 node kinds.
 const (
+	KindSchema     Kind = "schema"
 	KindExtension  Kind = "extension"
 	KindTable      Kind = "table"
 	KindColumn     Kind = "column"
@@ -27,7 +28,7 @@ const (
 )
 
 // Kinds lists every supported kind.
-var Kinds = []Kind{KindExtension, KindTable, KindColumn, KindConstraint, KindFK, KindIndex, KindView, KindFunction, KindTrigger}
+var Kinds = []Kind{KindSchema, KindExtension, KindTable, KindColumn, KindConstraint, KindFK, KindIndex, KindView, KindFunction, KindTrigger}
 
 // Requirement is a server requirement checked at plan time (@rizome:requires).
 type Requirement struct {
@@ -69,10 +70,21 @@ type Statement struct {
 	Pos   Pos
 	SQL   string // exact source text, without trailing semicolon
 	Nodes []*Node
+	Grant *Grant // set for GRANT/REVOKE statements, which create no node
+}
+
+// Grant is a GRANT or REVOKE that sets privileges on existing nodes. It
+// is part of the end state (a function's privileges are in its hash, FN-6).
+type Grant struct {
+	Targets []string // node IDs
+	Roles   []string // grantees other than PUBLIC
 }
 
 // ID builds a node ID: kind:schema.object(.sub).
 func ID(k Kind, schema, name, sub string) string {
+	if k == KindSchema {
+		return string(k) + ":" + name // schema:billing
+	}
 	id := string(k) + ":" + schema + "." + name
 	if sub != "" {
 		id += "." + sub
@@ -80,10 +92,16 @@ func ID(k Kind, schema, name, sub string) string {
 	return id
 }
 
-var idRe = regexp.MustCompile(`^([a-z]+):([^.\s]+)\.([^\s]+)$`)
+var (
+	idRe       = regexp.MustCompile(`^([a-z]+):([^.\s]+)\.([^\s]+)$`)
+	schemaIDRe = regexp.MustCompile(`^schema:[^.\s]+$`)
+)
 
 // ParseID validates a node ID and returns its kind.
 func ParseID(id string) (Kind, bool) {
+	if schemaIDRe.MatchString(id) {
+		return KindSchema, true
+	}
 	m := idRe.FindStringSubmatch(id)
 	if m == nil || !slices.Contains(Kinds, Kind(m[1])) {
 		return "", false
@@ -94,6 +112,7 @@ func ParseID(id string) (Kind, bool) {
 // Schema is every statement and node parsed from a project's state files.
 type Schema struct {
 	Statements []*Statement
+	Grants     []*Statement // GRANT/REVOKE, run after every CREATE
 	Nodes      map[string]*Node
 }
 
@@ -102,6 +121,10 @@ func NewSchema() *Schema { return &Schema{Nodes: map[string]*Node{}} }
 
 // Add registers a statement and its nodes. A node ID defined twice is an error.
 func (s *Schema) Add(st *Statement) *Error {
+	if st.Grant != nil {
+		s.Grants = append(s.Grants, st)
+		return nil
+	}
 	for _, n := range st.Nodes {
 		if prev, ok := s.Nodes[n.ID]; ok {
 			return &Error{Code: CodeDuplicateNode, Node: n.ID, Pos: n.Pos,
