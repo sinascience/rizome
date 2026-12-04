@@ -301,7 +301,7 @@ func (p *Project) Pull(ctx context.Context, db string, dryRun bool) (*PullResult
 		for _, id := range l.Tree.Order {
 			c.Nodes = append(c.Nodes, changeset.NodeChange{ID: id, Base: "-", New: l.Tree.Nodes[id].Hash, Change: "adopted"})
 		}
-		c.Plan = postgres.Script(rendered)
+		c.Plan = postgres.Script(live.RenderScript(order, keep, func(id string) *model.Node { return wt.Schema.Nodes[id] }))
 		fp := filepath.Join(p.Dir, filepath.FromSlash(c.File))
 		if _, err := os.Stat(fp); err == nil {
 			return nil, Fail(CodeExists, c.File+" exists", "remove it, or pull into an empty project")

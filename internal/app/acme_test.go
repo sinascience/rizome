@@ -228,6 +228,7 @@ func TestPullRoundTrip(t *testing.T) {
 	setup := `DO $r$ BEGIN CREATE ROLE app_reader NOLOGIN; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $r$;
 CREATE SCHEMA billing;
 CREATE TABLE billing.inv (id int PRIMARY KEY, seq bigserial, total int NOT NULL DEFAULT 0, note text UNIQUE);
+CREATE TABLE billing.a_line (id int PRIMARY KEY, inv int REFERENCES billing.inv (id));
 CREATE FUNCTION billing.total(i int) RETURNS int LANGUAGE sql SECURITY DEFINER SET search_path = billing
   BEGIN ATOMIC SELECT total FROM billing.inv WHERE id = i; END;
 REVOKE ALL ON FUNCTION billing.total(int) FROM PUBLIC;
@@ -267,6 +268,17 @@ CREATE VIEW billing.inv_view AS SELECT id, billing.total(id) AS t FROM billing.i
 	pr, errs := p.Plan(ctx, PlanOptions{DB: url})
 	if len(errs) > 0 || len(pr.Errors) > 0 || len(pr.Drift) > 0 || !pr.Plan.Empty() || len(pr.Changes) > 0 {
 		t.Fatalf("after adopt: %v %v drift %v changes %v\n%s", errs, pr.Errors, pr.Drift, pr.Changes, pr.SQL)
+	}
+	// render --format sql runs top to bottom on an empty database, though
+	// billing.a_line sorts before the billing.inv it references.
+	script, errs := p.Render(ctx, "sql", "")
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	empty, _ := sql.Open("pgx/v5", targetDB(t, "14"))
+	defer empty.Close()
+	if _, err := empty.Exec(script); err != nil {
+		t.Fatalf("rendered script: %v\n%s", err, script)
 	}
 }
 

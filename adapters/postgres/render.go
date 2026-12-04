@@ -45,6 +45,34 @@ func (c *Catalog) Render(order []string, keep func(string) bool, ann Annotations
 	return out
 }
 
+// RenderScript is Render for one script that runs top to bottom: foreign
+// keys go last as ALTER TABLE (like pg_dump), so a table may reference one
+// that comes after it. State files keep them inline; build retries order.
+func (c *Catalog) RenderScript(order []string, keep func(string) bool, ann Annotations) []Stmt {
+	if keep == nil {
+		keep = func(string) bool { return true }
+	}
+	out := c.Render(order, func(id string) bool { return keep(id) && !strings.HasPrefix(id, "fk:") }, ann)
+	owner := map[string]*Table{}
+	fks := map[string]*Constraint{}
+	for _, t := range c.Tables {
+		for _, k := range t.Constraints {
+			if k.Type == "f" {
+				owner[k.ID], fks[k.ID] = t, k
+			}
+		}
+	}
+	for _, id := range order {
+		if k := fks[id]; k != nil && keep(id) {
+			t := owner[id]
+			out = append(out, Stmt{Kind: model.KindFK, Main: id, Nodes: []string{id},
+				SQL:  "ALTER TABLE " + qname(t.Schema, t.Name) + " ADD CONSTRAINT " + QuoteIdent(k.Name) + " " + k.Def,
+				File: inSchema(t.Schema, "tables/"+t.Name+".sql")})
+		}
+	}
+	return out
+}
+
 func qname(schema, name string) string {
 	if schema == DefaultSchema {
 		return QuoteIdent(name)
