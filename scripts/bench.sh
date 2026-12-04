@@ -45,11 +45,12 @@ t() {
   echo "$(( (e - s) / 1000000 ))ms (exit $rc)"
 }
 echo "tables: $N"
-v=$(t check --no-plan); echo "warm-up (starts scratch if needed):     $v"
-rm -rf .rizome
-v=$(t check --no-plan); echo "check --no-plan, nothing cached:        $v"
-v=$(t check --no-plan); echo "check --no-plan, cached:                $v"
+v=$(t check --no-plan); echo "warm-up (scratch start, base tree):      $v"
 sed -i 's/  note       text/  note       varchar(200)/' schema/tables/t250.sql
-v=$(t check --no-plan); echo "check --no-plan, 1 column edited:       $v"
-v=$(t check); echo "check (computes the plan):              $v"
-v=$(t check); echo "check (plan cached):                    $v"
+rm -rf .rizome
+v=$(t check --no-plan); echo "first check on a branch, nothing cached: $v"
+sed -i 's/  note       text/  note       varchar(300)/' schema/tables/t251.sql
+v=$(t check --no-plan); echo "base cached, another column edited:      $v"
+v=$(t check --no-plan); echo "fully cached:                            $v"
+v=$(t check); echo "check with plan (computes the plan):     $v"
+v=$(t check); echo "check with plan (plan cached):           $v"

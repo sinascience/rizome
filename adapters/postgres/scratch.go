@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -82,11 +83,23 @@ func StartScratch(ctx context.Context, image string, major int) (*Scratch, error
 			return nil, fmt.Errorf("start scratch container: %w", err)
 		}
 	}
-	out, err := docker(ctx, nil, "port", name, "5432/tcp")
-	if err != nil {
-		return nil, err
+	var addr string
+	if os.Getenv("RIZOME_SCRATCH_NETWORK") == "container" {
+		// rizome itself runs in a container (the rizome image sets this):
+		// the published port is on the host's loopback, out of reach, so
+		// connect to the scratch container on the bridge network instead.
+		out, err := docker(ctx, nil, "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", name)
+		if err != nil {
+			return nil, err
+		}
+		addr = strings.Fields(out + " 127.0.0.1")[0] + ":5432"
+	} else {
+		out, err := docker(ctx, nil, "port", name, "5432/tcp")
+		if err != nil {
+			return nil, err
+		}
+		addr = strings.TrimSpace(strings.Split(out, "\n")[0])
 	}
-	addr := strings.TrimSpace(strings.Split(out, "\n")[0])
 	s := &Scratch{URL: "postgres://postgres:rizome@" + addr + "/postgres?sslmode=disable", Major: major}
 	deadline := time.Now().Add(60 * time.Second)
 	for {

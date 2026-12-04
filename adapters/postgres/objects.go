@@ -279,7 +279,7 @@ func (p *parser) grant(c *cursor, revoke bool) *model.Grant {
 			"remove it, or keep it outside schema/")
 		return nil
 	}
-	g := &model.Grant{}
+	g := &model.Grant{Revoke: revoke}
 	for {
 		id, ok := p.funcSig(c)
 		if !ok {

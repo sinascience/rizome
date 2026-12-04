@@ -263,6 +263,11 @@ CREATE VIEW billing.inv_view AS SELECT id, billing.total(id) AS t FROM billing.i
 	if len(errs) > 0 || len(a.Errors) > 0 || !a.Plan.Empty() {
 		t.Fatalf("adopt: %v %v\n%s", errs, a.Errors, a.SQL)
 	}
+	// Read back: nothing to do, no drift, privileges included.
+	pr, errs := p.Plan(ctx, PlanOptions{DB: url})
+	if len(errs) > 0 || len(pr.Errors) > 0 || len(pr.Drift) > 0 || !pr.Plan.Empty() || len(pr.Changes) > 0 {
+		t.Fatalf("after adopt: %v %v drift %v changes %v\n%s", errs, pr.Errors, pr.Drift, pr.Changes, pr.SQL)
+	}
 }
 
 // A grantee missing on the target blocks before any step runs.
@@ -287,5 +292,15 @@ func TestMissingRoleBlocks(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("want REQUIREMENT_FAILED for the role, got %v", pr.Errors)
+	}
+	// clinic-basic does not ship normalize_email: its grantee is not needed.
+	pr, errs = p.Plan(ctx, PlanOptions{DB: targetDB(t, "14"), AllowHazards: []string{"all"}, DesiredOptions: DesiredOptions{Profile: "clinic-basic"}})
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	for _, e := range pr.Errors {
+		if strings.Contains(e.Msg, "rizome_missing_role_x") {
+			t.Errorf("role of an unshipped function blocks: %v", e)
+		}
 	}
 }

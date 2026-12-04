@@ -293,16 +293,26 @@ func (p *Project) planOn(ctx context.Context, t *postgres.Target, o PlanOptions,
 	}
 
 	// Roles are cluster-level and never created by rizome (FN-6 grants).
-	roles := map[string]bool{}
+	// Only GRANTs on functions this target ships need their grantees there.
+	roles := map[string]model.Pos{}
 	for _, g := range d.Loaded.Schema.Grants {
+		shipped := false
+		for _, id := range g.Grant.Targets {
+			shipped = shipped || d.Hashes[id] != ""
+		}
+		if g.Grant.Revoke || !shipped {
+			continue
+		}
 		for _, role := range g.Grant.Roles {
-			roles[role] = true
+			if _, seen := roles[role]; !seen {
+				roles[role] = g.Pos
+			}
 		}
 	}
 	for _, role := range slices.Sorted(mapKeys(roles)) {
 		ok, err := t.Requirement(ctx, "SELECT 1 FROM pg_roles WHERE rolname = '"+strings.ReplaceAll(role, "'", "''")+"'")
 		if err != nil || !ok {
-			r.Errors = append(r.Errors, &model.Error{Code: CodeRequirement, Pos: d.Loaded.Schema.Grants[0].Pos,
+			r.Errors = append(r.Errors, &model.Error{Code: CodeRequirement, Pos: roles[role],
 				Msg: "role " + role + " does not exist on the target (it is granted privileges)",
 				Fix: "create the role on the server (CREATE ROLE " + role + "); rizome does not manage roles"})
 		}

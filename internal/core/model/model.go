@@ -42,7 +42,12 @@ type Pos struct {
 	Line int    `json:"line,omitempty"` // 1-based
 }
 
-func (p Pos) String() string { return fmt.Sprintf("%s:%d", p.File, p.Line) }
+func (p Pos) String() string {
+	if p.Line == 0 {
+		return p.File
+	}
+	return fmt.Sprintf("%s:%d", p.File, p.Line)
+}
 
 // Node is one schema object.
 type Node struct {
@@ -78,6 +83,7 @@ type Statement struct {
 type Grant struct {
 	Targets []string // node IDs
 	Roles   []string // grantees other than PUBLIC
+	Revoke  bool
 }
 
 // ID builds a node ID: kind:schema.object(.sub).

@@ -91,6 +91,16 @@ bash scripts/release.sh v0.1.0      # static binaries + SHA256SUMS in dist/relea
 docker build --build-arg VERSION=v0.1.0 -t rizome .
 ```
 
+The image reaches its scratch container over the Docker bridge network, so
+run it with the socket mounted:
+
+```
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/work" -w /work rizome check
+```
+
+The generated GitLab template needs a runner with Docker on the same host
+(shell executor); `docker:dind` cannot reach the scratch container yet.
+
 `.github/workflows/release.yml` does both on a `v*` tag and pushes the
 `rizome` and `rizome-scratch:14..18` images to GHCR;
 `.github/workflows/ci.yml` runs build, vet, lint and all tests on every PR.
